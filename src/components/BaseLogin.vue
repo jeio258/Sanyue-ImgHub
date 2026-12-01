@@ -149,7 +149,8 @@ export default {
             window.visualViewport.addEventListener('resize', this._handleViewportResize);
         }
     },
-    beforeDestroy() {
+    beforeUnmount() {
+        // Vue 3 已移除 beforeDestroy，必须改用 beforeUnmount 才能移除 visualViewport 监听
         if (window.visualViewport && this._handleViewportResize) {
             window.visualViewport.removeEventListener('resize', this._handleViewportResize);
         }

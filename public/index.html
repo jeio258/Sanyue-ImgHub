@@ -20,7 +20,11 @@
       const configReady = fetch('<%= htmlWebpackPlugin.options.entryConfigUrl %>', { credentials: 'same-origin' })
         .then(response => response.ok ? response.json() : null)
         .catch(() => null);
-      window.__siteEntryBootstrap = { config: cached.userConfig, configReady };
+      // 会话检查也在首屏内联阶段发起：与管理域判断无关的 user 检查先发，避免等 app.js 下载完才请求。
+      const sessionReady = fetch('/api/auth/sessionCheck', { credentials: 'same-origin' })
+        .then(response => response.ok ? response.json() : null)
+        .catch(() => null);
+      window.__siteEntryBootstrap = { config: cached.userConfig, configReady, sessionReady };
     })();
   </script>
   <style>
@@ -31,7 +35,7 @@
   <link rel="icon" href="<%= BASE_URL %>static/media/logo.png">
   <link rel="apple-touch-icon" href="<%= BASE_URL %>static/media/logo.png">
   <link rel="mask-icon" href="<%= BASE_URL %>static/media/logo.png" color="#f4b400">
-  <link rel="preload" href="<%= require('../src/assets/fonts/Pacifico-Regular.woff2') %>" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="<%= require('../src/assets/fonts/Pacifico-Regular.subset.woff2') %>" as="font" type="font/woff2" crossorigin>
   <meta name="description" content="Sanyue ImgHub - A modern file hosting platform">
   <meta name="keywords" content="Sanyue, ImgHub, file hosting, image hosting, cloud storage">
   <meta name="author" content="SanyueQi">

@@ -501,7 +501,6 @@
 
 <script>
 import { mapGetters } from 'vuex';
-import JSZip from 'jszip';
 import AdminHeader from '@/components/dashboard/AdminHeader.vue';
 import TagManagementDialog from '@/components/dashboard/TagManagementDialog.vue';
 import BatchTagDialog from '@/components/dashboard/BatchTagDialog.vue';
@@ -581,6 +580,8 @@ data() {
         loading: false, // 加载状态
         currentPath: '', // 当前文件夹路径
         refreshLoading: false,
+        requestSeq: 0, // 列表刷新请求序号，用于丢弃切换目录后返回的旧响应
+        _loadingMore: false, // 加载更多请求进行中标记，避免并发追加
         showTagDialog: false, // 标签管理对话框
         showBatchTagDialog: false, // 批量标签管理对话框
         currentTagFile: '', // 当前标签管理的文件
@@ -686,36 +687,8 @@ computed: {
         const sortedData = this.sortData(this.filteredTableData);
         const start = (this.currentPage - 1) * this.pageSize;
         const end = start + this.pageSize;
-        let data = sortedData.slice(start, end);
-        // 增加previewSrcList属性，用于预览图片
-        const fullList = data.filter(file => this.isImage(file)).map(file => this.getFileLink(file.name));
-        data.forEach(file => {
-            if (this.isImage(file)) {
-                // 重新排序，索引大于等于当前索引的元素在前，否则在后
-                file.previewSrcList = fullList.slice(fullList.indexOf(this.getFileLink(file.name))).concat(fullList.slice(0, fullList.indexOf(this.getFileLink(file.name))));
-            }
-        });
-        // 增加channelTag属性，用于显示渠道信息
-        data.forEach(file => {
-            if (file.metadata?.Channel === 'TelegramNew' || file.metadata?.Channel === 'Telegram') {
-                file.channelTag = 'TG';
-            } else if (file.metadata?.Channel === 'CloudflareR2') {
-                file.channelTag = 'R2';
-            } else if (file.metadata?.Channel === 'S3') {
-                file.channelTag = 'S3';
-            } else if (file.metadata?.Channel === 'Discord') {
-                file.channelTag = 'DC';
-            } else if (file.metadata?.Channel === 'HuggingFace') {
-                file.channelTag = 'HF';
-            } else if (file.metadata?.Channel === 'WebDAV') {
-                file.channelTag = 'WD';
-            } else if (file.metadata?.Channel === 'External') {
-                file.channelTag = this.$t('dashboard.externalTag');
-            } else {
-                file.channelTag = this.$t('dashboard.unknownTag');
-            }
-        });
-        return data;
+        // 只做分页切片，展示字段改由 watch 统一补齐，避免 computed 产生副作用
+        return sortedData.slice(start, end);
     },
     sortLabel() {
         const labelKeys = {
@@ -795,6 +768,8 @@ watch: {
     paginatedTableData: {
         handler(newVal) {
             this.itemsRef = newVal;
+            // 列表变化后一次性补齐预览与渠道标签，避免在 computed 求值时写回
+            this.applyFileDisplayMetadata(newVal);
         },
         immediate: true
     },
@@ -1138,7 +1113,7 @@ methods: {
         cancelButtonText: this.$t('dashboard.deleteConfirmCancel'),
         type: 'warning'
         }).then(() => {
-        fetchWithAuth(`/api/manage/delete/${key}`, { method: 'GET' })
+        fetchWithAuth(`/api/manage/delete/${this.encodeFileIdPath(key)}`, { method: 'GET' })
             .then(response => {
             if (response.ok) {
                 const fileIndex = this.tableData.findIndex(file => file.name === key);
@@ -1163,7 +1138,7 @@ methods: {
             cancelButtonText: this.$t('dashboard.deleteConfirmCancel'),
             type: 'warning'
         }).then(() => {
-        fetchWithAuth(`/api/manage/block/${key}`, { method: 'GET' })
+        fetchWithAuth(`/api/manage/block/${this.encodeFileIdPath(key)}`, { method: 'GET' })
             .then(response => {
                 if (response.ok) {
                     const fileIndex = this.tableData.findIndex(file => file.name === key);
@@ -1188,7 +1163,7 @@ methods: {
             cancelButtonText: this.$t('dashboard.deleteConfirmCancel'),
             type: 'warning'
         }).then(() => {
-        fetchWithAuth(`/api/manage/white/${key}`, { method: 'GET' })
+        fetchWithAuth(`/api/manage/white/${this.encodeFileIdPath(key)}`, { method: 'GET' })
             .then(response => {
                 if (response.ok) {
                     const fileIndex = this.tableData.findIndex(file => file.name === key);
@@ -1216,7 +1191,7 @@ methods: {
         cancelButtonText: this.$t('dashboard.deleteConfirmCancel'),
         type: 'warning'
         }).then(() => {
-        fetchWithAuth(`/api/manage/delete/${key}?folder=${isFolder}`, { method: 'GET' })
+        fetchWithAuth(`/api/manage/delete/${this.encodeFileIdPath(key)}?folder=${isFolder}`, { method: 'GET' })
             .then(response => {
                 if (response.ok) {
                     const fileIndex = this.tableData.findIndex(file => file.name === key);
@@ -1243,7 +1218,7 @@ methods: {
         }).then(() => {
         const promises = this.selectedFiles.map(file => {
             const isFolder = file.isFolder;
-            return fetchWithAuth(`/api/manage/delete/${file.name}?folder=${isFolder}`, { method: 'GET' });
+            return fetchWithAuth(`/api/manage/delete/${this.encodeFileIdPath(file.name)}?folder=${isFolder}`, { method: 'GET' });
         });
 
         Promise.all(promises)
@@ -1353,6 +1328,9 @@ methods: {
         this.copyToClipboardFallback(text);
     },
     async loadMoreData() {
+        // 同一时间只允许一个追加请求，避免并发追加造成重复或跳过条目
+        if (this._loadingMore) return;
+        this._loadingMore = true;
         this.loading = true;
 
         try {
@@ -1371,6 +1349,7 @@ methods: {
         } catch (error) {
             this.$message.error(this.$t('dashboard.loadMoreFailed'));
         } finally {
+            this._loadingMore = false;
             this.loading = false;
         }
     },
@@ -1538,7 +1517,7 @@ methods: {
         const key = this.moveFileKey;
         const isFolder = this.tableData.find(file => file.name === key)?.isFolder;
         
-        fetchWithAuth(`/api/manage/move/${key}?folder=${isFolder}&dist=${encodeURIComponent(newPath)}`, { method: 'GET' })
+        fetchWithAuth(`/api/manage/move/${this.encodeFileIdPath(key)}?folder=${isFolder}&dist=${encodeURIComponent(newPath)}`, { method: 'GET' })
             .then(response => {
                 if (response.ok) {
                     const fileIndex = this.tableData.findIndex(file => file.name === key);
@@ -1572,7 +1551,7 @@ methods: {
     executeBatchMove(newPath) {
         const promises = this.selectedFiles.map(file => {
             const isFolder = file.isFolder;
-            return fetchWithAuth(`/api/manage/move/${file.name}?folder=${isFolder}&dist=${encodeURIComponent(newPath)}`, { method: 'GET' });
+            return fetchWithAuth(`/api/manage/move/${this.encodeFileIdPath(file.name)}?folder=${isFolder}&dist=${encodeURIComponent(newPath)}`, { method: 'GET' });
         });
 
         Promise.all(promises)
@@ -1620,7 +1599,7 @@ methods: {
                 if (file.isFolder) {
                     return Promise.resolve({ ok: false });
                 }
-                return fetchWithAuth(`/api/manage/block/${file.name}`, { method: 'GET' });
+                return fetchWithAuth(`/api/manage/block/${this.encodeFileIdPath(file.name)}`, { method: 'GET' });
             });
 
             Promise.all(promises)
@@ -1649,7 +1628,7 @@ methods: {
                 if (file.isFolder) {
                     return Promise.resolve({ ok: false });
                 }
-                return fetchWithAuth(`/api/manage/white/${file.name}`, { method: 'GET' });
+                return fetchWithAuth(`/api/manage/white/${this.encodeFileIdPath(file.name)}`, { method: 'GET' });
             });
 
             Promise.all(promises)
@@ -1667,44 +1646,53 @@ methods: {
                 .catch(() => this.$message.error(this.$t('dashboard.batchWhiteFailed')));
         }).catch(() => console.log('Batch white cancelled'));
     },
-    handleBatchDownload() {
-        // 将选中文件打包成 zip 文件下载
-        const zip = new JSZip();
-        const folder = zip.folder('files');
-        // 构造Promise数组，等待所有文件下载完成后再打包
-        const fileNameCount = {}; // 用于跟踪文件名出现的次数
+    async handleBatchDownload() {
+        try {
+            // 仅在批量下载时按需加载 jszip，避免首屏静态引入增大包体积
+            const { default: JSZip } = await import('jszip');
+            // 将选中文件打包成 zip 文件下载
+            const zip = new JSZip();
+            const folder = zip.folder('files');
+            // 构造Promise数组，等待所有文件下载完成后再打包
+            const fileNameCount = {}; // 用于跟踪文件名出现的次数
 
-        const downloadPromises = this.selectedFiles.map(async file => {
-            // 跳过文件夹
-            if (file.isFolder) {
-                return;
-            }
-            const response = await fetch(this.getFileLink(file.name));
-            const blob = await response.blob();
-            // 检查文件名是否已经存在
-            let fileName = file.metadata?.FileName || file.name;
-            if (fileNameCount[fileName]) {
-                // 如果已经存在，则在文件名后加上编号
-                const extension = fileName.substring(fileName.lastIndexOf('.'));
-                const baseName = fileName.substring(0, fileName.lastIndexOf('.'));
-                fileName = `${baseName}(${fileNameCount[fileName]})${extension}`;
-                fileNameCount[file.name]++;
-            } else {
-                // 如果不存在，则初始化为1
-                fileNameCount[fileName] = 1;
-            }
-            // 将文件添加到 zip 文件夹中
-            folder.file(fileName, blob);
-        });
-
-        Promise.all(downloadPromises)
-            .then(() => zip.generateAsync({ type: 'blob' }))
-            .then(blob => {
-                const link = document.createElement('a');
-                link.href = URL.createObjectURL(blob);
-                link.download = 'files.zip';
-                link.click();
+            const downloadPromises = this.selectedFiles.map(async file => {
+                // 跳过文件夹
+                if (file.isFolder) {
+                    return;
+                }
+                const response = await fetch(this.getFileLink(file.name));
+                const blob = await response.blob();
+                // 检查文件名是否已经存在
+                let fileName = file.metadata?.FileName || file.name;
+                if (fileNameCount[fileName]) {
+                    // 如果已经存在，则在文件名后加上编号
+                    const extension = fileName.substring(fileName.lastIndexOf('.'));
+                    const baseName = fileName.substring(0, fileName.lastIndexOf('.'));
+                    fileName = `${baseName}(${fileNameCount[fileName]})${extension}`;
+                    fileNameCount[file.name]++;
+                } else {
+                    // 如果不存在，则初始化为1
+                    fileNameCount[fileName] = 1;
+                }
+                // 将文件添加到 zip 文件夹中
+                folder.file(fileName, blob);
             });
+
+            await Promise.all(downloadPromises);
+            const blob = await zip.generateAsync({ type: 'blob' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'files.zip';
+            link.click();
+            // 触发下载后延时释放对象 URL，避免内存泄漏
+            setTimeout(() => URL.revokeObjectURL(url), 10000);
+        } catch (error) {
+            // 捕获 Promise.all 或打包失败，避免未处理的 rejection
+            console.error('Batch download failed:', error);
+            this.$message.error(this.$t('dashboard.loadFailed'));
+        }
     },
     isVideo: isVideoFile,
     isAudio: isAudioFile,
@@ -1712,6 +1700,44 @@ methods: {
     getFileLink(filename) {
         const fileLink = process.env.NODE_ENV === 'production' ? `/file/${filename}?from=admin` : `/api/file/${filename}?from=admin`;
         return fileLink;
+    },
+    // 按路径段编码 fileId，保留斜杠分隔符，避免文件名中的特殊字符破坏 URL
+    encodeFileIdPath(fileId) {
+        return String(fileId ?? '').split('/').map(encodeURIComponent).join('/');
+    },
+    // 在列表变化后补齐预览列表和渠道标签，替代原先 computed 内的写回逻辑
+    applyFileDisplayMetadata(data) {
+        if (!Array.isArray(data) || data.length === 0) return;
+        const imageLinks = data.filter(file => this.isImage(file)).map(file => this.getFileLink(file.name));
+        // 用 Map 记录链接首次出现的位置，替代 indexOf 的 O(n²) 查找
+        const linkIndexMap = new Map();
+        imageLinks.forEach((link, index) => {
+            if (!linkIndexMap.has(link)) linkIndexMap.set(link, index);
+        });
+        data.forEach(file => {
+            if (this.isImage(file)) {
+                const index = linkIndexMap.get(this.getFileLink(file.name)) ?? 0;
+                // 保持原有从当前图片开始向后轮转的预览顺序
+                file.previewSrcList = imageLinks.slice(index).concat(imageLinks.slice(0, index));
+            }
+            if (file.metadata?.Channel === 'TelegramNew' || file.metadata?.Channel === 'Telegram') {
+                file.channelTag = 'TG';
+            } else if (file.metadata?.Channel === 'CloudflareR2') {
+                file.channelTag = 'R2';
+            } else if (file.metadata?.Channel === 'S3') {
+                file.channelTag = 'S3';
+            } else if (file.metadata?.Channel === 'Discord') {
+                file.channelTag = 'DC';
+            } else if (file.metadata?.Channel === 'HuggingFace') {
+                file.channelTag = 'HF';
+            } else if (file.metadata?.Channel === 'WebDAV') {
+                file.channelTag = 'WD';
+            } else if (file.metadata?.Channel === 'External') {
+                file.channelTag = this.$t('dashboard.externalTag');
+            } else {
+                file.channelTag = this.$t('dashboard.unknownTag');
+            }
+        });
     },
     handlePageChange(page) {
         this.currentPage = page;
@@ -1801,6 +1827,9 @@ methods: {
     },
     // 加载数据直到指定页
     async loadMoreDataUntilPage(targetPage) {
+        // 与 loadMoreData 共用进行中标记，避免两个入口并发追加数据
+        if (this._loadingMore) return;
+        this._loadingMore = true;
         this.loading = true;
         try {
             // 计算目标页需要的文件数量（不包含文件夹）
@@ -1830,6 +1859,7 @@ methods: {
         } catch (error) {
             this.$message.error(this.$t('dashboard.loadDataFailed'));
         } finally {
+            this._loadingMore = false;
             this.loading = false;
         }
     },
@@ -2010,6 +2040,8 @@ methods: {
     },
     // 刷新文件列表
     async refreshFileList() {
+        // 每次刷新分配自增序号，用于识别并丢弃已过期的响应
+        const seq = ++this.requestSeq;
         this.refreshLoading = true;
         this.loading = true;
         try {
@@ -2022,20 +2054,27 @@ methods: {
                 this.filters,
                 this.recursiveSearchResults
             );
+            // 目录已切换时旧响应直接丢弃，不能覆盖新目录的结果
+            if (seq !== this.requestSeq) return;
             if (success) {
                 await this.fetchFileList();
             } else {
                 throw new Error('Refresh failed');
             }
         } catch (error) {
+            // 过期请求不提示、不改状态
+            if (seq !== this.requestSeq) return;
             // 认证失败由 fetchWithAuth 统一处理跳转，不重复提示
             if (!error.message?.includes('Unauthorized') && this.$store.state.adminLoggedIn) {
                 console.error('Error refreshing file list:', error);
                 this.$message.error(this.$t('dashboard.refreshFailed'));
             }
         } finally {
-            this.refreshLoading = false;
-            this.loading = false;
+            // 只有最新请求才能关闭加载状态，避免旧请求把新请求的 loading 关掉
+            if (seq === this.requestSeq) {
+                this.refreshLoading = false;
+                this.loading = false;
+            }
         }
     },
     // 刷新本地文件列表
@@ -2205,6 +2244,9 @@ mounted() {
 },
 beforeUnmount() {
     this.cancelSearchIconPress();
+    // 清理移动端长按定时器，避免组件卸载后仍触发操作弹窗
+    clearTimeout(this.longPressTimer);
+    this.longPressTimer = null;
     window.removeEventListener('resize', this.updateResponsivePageSize);
 }
 

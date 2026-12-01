@@ -333,6 +333,8 @@ export default {
       error: null,
       canRetry: true,
       hasMore: true,
+      // 加载更多失败标记：失败后进入退避，避免 IntersectionObserver 立即重触发造成请求风暴
+      loadMoreFailed: false,
       previewVisible: false,
       previewIndex: 0,
       observer: null,
@@ -453,6 +455,22 @@ export default {
       }
     }
   },
+  created() {
+    // 卸载标记：rAF/异步回调此判断是否还在
+    this._destroyed = false;
+    // 列表请求共用的取消器 + 请求代次，用于丢弃过期响应
+    this._reqCtrl = null;
+    this._reqToken = 0;
+    // 滚动节流的 rAF 句柄
+    this._scrollRaf = null;
+    // 打开预览前的 body.overflow 原值（null 表示当前未锁定）
+    this._prevBodyOverflow = null;
+    // 加载更多失败退避状态
+    this._loadMoreFailCount = 0;
+    this._loadMoreRetryAt = 0;
+    this._loadMorePaused = false;
+    this._loadMorePausedY = 0;
+  },
   mounted() {
     // 安装全局媒体守卫
     installGlobalMediaGuards();
@@ -462,10 +480,22 @@ export default {
     this.updateColumnCount();
     window.addEventListener('resize', this.updateColumnCount);
     window.addEventListener('resize', this.checkMobile);
-    window.addEventListener('scroll', this.handleScroll);
+    window.addEventListener('scroll', this.handleScroll, { passive: true });
     document.addEventListener('pointerdown', this.handleSearchOutside);
   },
   beforeUnmount() {
+    // 标记卸载，阻止后续 rAF/异步回调写实例
+    this._destroyed = true;
+    // 取消仍在途的列表请求，避免卸载后旧响应覆写状态
+    this._reqCtrl?.abort();
+    this._reqCtrl = null;
+    // 取消未执行的滚动节流帧
+    if (this._scrollRaf) {
+      cancelAnimationFrame(this._scrollRaf);
+      this._scrollRaf = null;
+    }
+    // 直接跳路由时也要还原 body 滚动，否则整站滚动被锁死
+    this.restoreBodyOverflow();
     if (this.observer) {
       this.observer.disconnect();
     }
@@ -555,6 +585,16 @@ export default {
     
     // 监听滚动收起搜索框 + 计算当前页码
     handleScroll() {
+      // rAF 节流：滚动期间每帧最多算一次，避免每次 scroll 都重读布局
+      if (this._scrollRaf) return;
+      this._scrollRaf = requestAnimationFrame(() => {
+        this._scrollRaf = null;
+        if (this._destroyed) return;
+        this.computeScrollState();
+      });
+    },
+
+    computeScrollState() {
       const currentScrollY = window.scrollY;
       
       // 收起搜索框
@@ -564,6 +604,14 @@ export default {
         }
       }
       this.lastScrollY = currentScrollY;
+
+      // 失败暂停后，用户继续滚动一段距离即视为重试意图（复用现有滚动入口，不新增 UI）
+      if (this._loadMorePaused && Math.abs(currentScrollY - this._loadMorePausedY) > 200) {
+        this._loadMorePaused = false;
+        this._loadMoreFailCount = 0;
+        this._loadMoreRetryAt = 0;
+        this.loadMoreFailed = false;
+      }
       
       // 计算滚动页码比例
       const gallery = this.$refs.galleryContainer;
@@ -581,6 +629,30 @@ export default {
       }
     },
     
+    // 新建请求代次并取消旧请求：切目录时旧响应不能覆盖新目录
+    resetRequestController() {
+      this._reqCtrl?.abort();
+      this._reqCtrl = new AbortController();
+      this._reqToken++;
+      return this._reqCtrl.signal;
+    },
+
+    // 复用当前请求的 signal（loadMore 与 loadFiles 共用一个 controller）
+    currentRequestSignal() {
+      if (!this._reqCtrl) this._reqCtrl = new AbortController();
+      return this._reqCtrl.signal;
+    },
+
+    // 还原进入预览前的 body.overflow，避免直接跳路由后整站滚动被锁死
+    restoreBodyOverflow() {
+      if (this._prevBodyOverflow === null) return;
+      // 只在仍被本组件锁定为 hidden 时还原，不覆盖其它地方后设的值
+      if (document.body.style.overflow === 'hidden') {
+        document.body.style.overflow = this._prevBodyOverflow;
+      }
+      this._prevBodyOverflow = null;
+    },
+
     // 检测是否为移动设备（用 JS 判断，避免全屏时 CSS 媒体查询失效）
     checkMobile() {
       // 只有屏幕宽度 ≤600px 才算手机端（与瀑布流2列的断点一致）
@@ -701,6 +773,9 @@ export default {
     },
 
     async loadFiles() {
+      // 新请求代次：取消旧请求并让旧响应失效（切目录时不被覆盖）
+      const token = this._reqToken + 1;
+      const signal = this.resetRequestController();
       this.loading = true;
       this.error = null;
       this.canRetry = true;
@@ -713,7 +788,9 @@ export default {
         if (this.filterType) {
           url += `&type=${this.filterType}`;
         }
-        const res = await axios.get(url);
+        const res = await axios.get(url, { signal });
+        // 代次不匹配说明期间又发了新请求，丢弃这次过期响应
+        if (token !== this._reqToken) return;
         
         if (res.data.allowedDirs) {
           this.allowedDirs = res.data.allowedDirs;
@@ -735,7 +812,14 @@ export default {
         this.files = [...dirs, ...files];
         this.totalCount = res.data.totalCount || this.files.length;
         this.hasMore = (this.currentStartIndex + this.mediaFiles.length) < this.totalCount;
+        // 首屏/切目录成功后重置加载更多的失败退避状态
+        this.loadMoreFailed = false;
+        this._loadMoreFailCount = 0;
+        this._loadMoreRetryAt = 0;
+        this._loadMorePaused = false;
       } catch (err) {
+        // 主动取消的请求不算错误（已被新目录请求取代）
+        if (axios.isCancel(err) || err.code === 'ERR_CANCELED' || token !== this._reqToken) return;
         if (err.response?.status === 403) {
           const msg = err.response?.data?.error || '';
           if (msg.includes('disabled')) {
@@ -750,12 +834,17 @@ export default {
           this.error = this.$t('publicBrowse.loadFailed');
         }
       } finally {
-        this.loading = false;
+        // 仅当前代次才能复位 loading，避免旧请求把新请求的 loading 提前置 false
+        if (token === this._reqToken) this.loading = false;
       }
     },
 
     async loadMore() {
       if (this.loading || !this.hasMore) return;
+      // 失败退避：未到重试时间点或已暂停自动加载时直接返回，避免断网时请求风暴
+      if (this.loadMoreFailed && (this._loadMorePaused || Date.now() < this._loadMoreRetryAt)) return;
+      const token = this._reqToken;
+      const signal = this.currentRequestSignal();
       this.loading = true;
       try {
         const start = this.currentStartIndex + this.mediaFiles.length;
@@ -766,7 +855,9 @@ export default {
         if (this.filterType) {
           url += `&type=${this.filterType}`;
         }
-        const res = await axios.get(url);
+        const res = await axios.get(url, { signal });
+        // 期间目录已切换（已 abort），丢弃过期响应
+        if (token !== this._reqToken) return;
         const moreFiles = (res.data.files || []).map(f => ({
           name: f.name,
           isFolder: false,
@@ -777,10 +868,24 @@ export default {
         moreFiles.forEach(f => this.assignToColumn(f));
         this.files.push(...moreFiles);
         this.hasMore = (this.currentStartIndex + this.mediaFiles.length) < this.totalCount;
+        // 成功则清空退避状态
+        this.loadMoreFailed = false;
+        this._loadMoreFailCount = 0;
+        this._loadMoreRetryAt = 0;
+        this._loadMorePaused = false;
       } catch (err) {
+        if (axios.isCancel(err) || err.code === 'ERR_CANCELED' || token !== this._reqToken) return;
         console.error('加载更多失败', err);
+        // 失败后指数退避，连续多次失败则暂停自动加载，等用户再次滚动作为重试入口
+        this.loadMoreFailed = true;
+        this._loadMoreFailCount += 1;
+        this._loadMoreRetryAt = Date.now() + Math.min(1000 * 2 ** (this._loadMoreFailCount - 1), 30000);
+        if (this._loadMoreFailCount >= 5) {
+          this._loadMorePaused = true;
+          this._loadMorePausedY = window.scrollY;
+        }
       } finally {
-        this.loading = false;
+        if (token === this._reqToken) this.loading = false;
       }
     },
 
@@ -885,6 +990,10 @@ export default {
         this.imageTx = 0;
         this.imageTy = 0;
         this.gestureLocked = false;
+        // 首次进入预览时记录 body.overflow 原值，关闭/卸载时按原值还原
+        if (this._prevBodyOverflow === null) {
+          this._prevBodyOverflow = document.body.style.overflow || '';
+        }
         document.body.style.overflow = 'hidden';
         this.$nextTick(() => {
           this.viewportW = this.$refs.mobileViewport?.getBoundingClientRect().width || window.innerWidth;
@@ -901,7 +1010,8 @@ export default {
       this.imageTx = 0;
       this.imageTy = 0;
       this.gestureLocked = false;
-      document.body.style.overflow = '';
+      // 关闭预览时还原进入前的 overflow 原值（而不是硬编码置空）
+      this.restoreBodyOverflow();
     },
 
     prevImage() {

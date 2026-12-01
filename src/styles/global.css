@@ -3,7 +3,7 @@
 /* 自定义字体 */
 @font-face {
     font-family: 'Pacifico';
-    src: url('@/assets/fonts/Pacifico-Regular.woff2') format('woff2');
+    src: url('@/assets/fonts/Pacifico-Regular.subset.woff2') format('woff2');
     font-display: swap;
 }
 

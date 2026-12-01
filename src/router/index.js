@@ -5,13 +5,93 @@ import axios from '@/utils/axios'
 import i18n from '@/locales'
 import { OverlayScrollbars } from 'overlayscrollbars'
 
+const SESSION_CACHE_TTL = 30000
+const sessionCache = new Map()
+
+// sessionCheck 30 秒内存缓存 + in-flight Promise 复用，避免每次导航都请求后端。
+function checkSession(authType) {
+  const now = Date.now()
+  const cached = sessionCache.get(authType)
+  const loggedIn = authType === 'admin' ? store.state.adminLoggedIn : store.state.userLoggedIn
+  const required = authType === 'admin' ? cached?.data?.adminRequired : cached?.data?.userRequired
+
+  // 登录后 30 秒内可能命中旧的“未登录”缓存，丢弃以避免刚登录又被弹回登录页。
+  if (cached?.data && !cached.data.valid && required && loggedIn) {
+    sessionCache.delete(authType)
+  } else if (cached?.data && now - cached.at < SESSION_CACHE_TTL) {
+    return Promise.resolve(cached.data)
+  }
+
+  if (cached?.promise) return cached.promise
+
+  // 首屏内联脚本已提前发起同一请求时直接复用，省掉一次重复往返。
+  // sessionCheck 返回 admin/user 两种要求，故 admin 与 user 共用同一次请求。
+  const early = window.__siteEntryBootstrap?.sessionReady
+  const promise = (early || axios.get('/api/auth/sessionCheck', { withCredentials: true }).then(res => res.data))
+    .then(raw => {
+    const data = raw || {}
+    sessionCache.set(authType, { data, at: Date.now(), promise: null })
+    return data
+  }).catch(err => {
+    // 失败结果不缓存，下一次导航可以立即重试。
+    sessionCache.delete(authType)
+    throw err
+  })
+
+  sessionCache.set(authType, { ...(cached || {}), promise })
+  return promise
+}
+
+// 首屏预取会话：在 app.use(router) 之前发起，与会配置请求并行，省掉一个串行 RTT。
+// 按当前地址判断需要哪种会话；判断不出时预取 user，管理域守卫会各自补一次 admin 检查。
+const ADMIN_ROUTE_PATHS = ['/dashboard', '/customerConfig', '/systemConfig']
+
+export function prefetchSession() {
+  const path = window.location.pathname
+  const authType = ADMIN_ROUTE_PATHS.some(prefix => path === prefix || path.startsWith(`${prefix}/`))
+    ? 'admin'
+    : 'user'
+  // 失败由守卫按正常流程处理，这里只负责提前发起
+  checkSession(authType).catch(() => {})
+}
+
+// 503/5xx 表示服务端故障而不是未登录，不能清登录态。
+function isServiceUnavailable(error) {
+  return (error?.response?.status || 0) >= 500
+}
+
+// 缺少服务不可用文案时按当前语言回退，避免直接展示 i18n key。
+function showServiceUnavailable() {
+  let message
+  try {
+    message = i18n.global.te('common.serviceUnavailable')
+      ? i18n.global.t('common.serviceUnavailable')
+      : (i18n.global.locale === 'zh-CN' ? '服务暂时不可用，请稍后重试' : 'Service temporarily unavailable, please try again later')
+  } catch (e) {
+    message = '服务暂时不可用，请稍后重试'
+  }
+  ElMessage.error(message)
+}
+
+function denyAdminAccess(to, wasLoggedIn, next) {
+  store.commit('setAdminLoggedIn', false)
+  if (to.name === 'adminLogin') return next()
+  if (wasLoggedIn) ElMessage.error(i18n.global.t('login.authRequired'))
+  next({ name: 'adminLogin' })
+}
+
+function denyUserAccess(to, wasLoggedIn, next) {
+  store.commit('setUserLoggedIn', false)
+  if (to.name === 'login') return next()
+  if (wasLoggedIn) ElMessage.error(i18n.global.t('login.authRequired'))
+  next({ name: 'login' })
+}
+
 // 通用的管理员认证守卫
 const adminAuthGuard = (to, from, next) => {
-  axios.get('/api/auth/sessionCheck', {
-    withCredentials: true
-  }).then(res => {
-    const data = res.data || {}
-
+  // 在请求前记录，避免 401 拦截器清状态后丢失“会话过期”提示。
+  const wasLoggedIn = store.state.adminLoggedIn
+  checkSession('admin').then(data => {
     // 不需要管理端认证，直接放行
     if (!data.adminRequired) {
       store.commit('beginAdminAccess', { required: false, fresh: !['dashboard', 'systemConfig', 'customerConfig'].includes(from.name) })
@@ -26,39 +106,23 @@ const adminAuthGuard = (to, from, next) => {
       return next()
     }
 
-    // 需要认证但没有有效 session，跳转登录
-    // 只有之前已登录（session 过期）才提示错误，首次未登录静默跳转
-    const wasLoggedIn = store.state.adminLoggedIn
-    store.commit('setAdminLoggedIn', false)
-    if (to.name !== 'adminLogin') {
-      if (wasLoggedIn) {
-        ElMessage.error(i18n.global.t('login.authRequired'))
-      }
-      next({ name: 'adminLogin' })
-    } else {
-      next()
+    // 需要认证但没有有效 session，跳转登录；只有之前已登录才提示错误
+    denyAdminAccess(to, wasLoggedIn, next)
+  }).catch(error => {
+    // 503/5xx 提示服务不可用并放行，保留登录态，避免把服务故障误判为未登录。
+    if (isServiceUnavailable(error)) {
+      showServiceUnavailable()
+      return next()
     }
-  }).catch(() => {
-    const wasLoggedIn = store.state.adminLoggedIn
-    store.commit('setAdminLoggedIn', false)
-    if (to.name !== 'adminLogin') {
-      if (wasLoggedIn) {
-        ElMessage.error(i18n.global.t('login.authRequired'))
-      }
-      next({ name: 'adminLogin' })
-    } else {
-      next()
-    }
+    denyAdminAccess(to, wasLoggedIn, next)
   })
 }
 
 // 通用的用户认证守卫
 const userAuthGuard = (to, from, next) => {
-  axios.get('/api/auth/sessionCheck', {
-    withCredentials: true
-  }).then(res => {
-    const data = res.data || {}
-
+  // 在请求前记录，避免 401 拦截器清状态后丢失“会话过期”提示。
+  const wasLoggedIn = store.state.userLoggedIn
+  checkSession('user').then(data => {
     // 不需要用户端认证，直接放行
     if (!data.userRequired) {
       store.commit('setUserLoggedIn', true)
@@ -71,29 +135,15 @@ const userAuthGuard = (to, from, next) => {
       return next()
     }
 
-    // 需要认证但没有有效 session，跳转登录
-    // 只有之前已登录（session 过期）才提示错误，首次未登录静默跳转
-    const wasLoggedIn = store.state.userLoggedIn
-    store.commit('setUserLoggedIn', false)
-    if (to.name !== 'login') {
-      if (wasLoggedIn) {
-        ElMessage.error(i18n.global.t('login.authRequired'))
-      }
-      next({ name: 'login' })
-    } else {
-      next()
+    // 需要认证但没有有效 session，跳转登录；只有之前已登录才提示错误
+    denyUserAccess(to, wasLoggedIn, next)
+  }).catch(error => {
+    // 503/5xx 提示服务不可用并放行，保留登录态，避免把服务故障误判为未登录。
+    if (isServiceUnavailable(error)) {
+      showServiceUnavailable()
+      return next()
     }
-  }).catch(() => {
-    const wasLoggedIn = store.state.userLoggedIn
-    store.commit('setUserLoggedIn', false)
-    if (to.name !== 'login') {
-      if (wasLoggedIn) {
-        ElMessage.error(i18n.global.t('login.authRequired'))
-      }
-      next({ name: 'login' })
-    } else {
-      next()
-    }
+    denyUserAccess(to, wasLoggedIn, next)
   })
 }
 

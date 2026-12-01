@@ -19,18 +19,18 @@ describe('language preference', () => {
         expect(resolveInitialLocale('unsupported')).toBe('zh-CN');
     });
 
-    it('initializes the document language without overwriting a saved preference', () => {
-        expect(initializeLocale('en')).toBe('en');
+    it('initializes the document language without overwriting a saved preference', async () => {
+        expect(await initializeLocale('en')).toBe('en');
         expect(i18n.global.locale).toBe('en');
         expect(document.documentElement.lang).toBe('en');
         expect(localStorage.getItem(LOCALE_KEY)).toBeNull();
     });
 
-    it('persists an explicit language change and normalizes unsupported input', () => {
-        setLocale('en');
+    it('persists an explicit language change and normalizes unsupported input', async () => {
+        await setLocale('en');
         expect(localStorage.getItem(LOCALE_KEY)).toBe('en');
         expect(document.documentElement.lang).toBe('en');
-        setLocale('unsupported');
+        await setLocale('unsupported');
         expect(i18n.global.locale).toBe('zh-CN');
         expect(localStorage.getItem(LOCALE_KEY)).toBe('zh-CN');
     });

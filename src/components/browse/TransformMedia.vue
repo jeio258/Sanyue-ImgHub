@@ -55,7 +55,6 @@
 </template>
 
 <script>
-import Plyr from 'plyr';
 import 'plyr/dist/plyr.css';
 import { getAudioPlayMode, setAudioPlayMode } from '@/utils/mediaManager';
 
@@ -139,6 +138,17 @@ export default {
       }
     },
   },
+  created() {
+    // 统一监听注册器：所有 addEventListener 都挂到同一个 signal 上，可一次性摘除
+    this._ac = new AbortController();
+    // 销毁标记：await 之后的异步回调据此判断实例是否还活着
+    this._destroyed = false;
+    // 定时器句柄集合：卸载时统一 clearTimeout
+    this._timers = new Set();
+    // 播放器初始化代次 & 元数据解析代次，用于丢弃过期异步结果
+    this._playerToken = 0;
+    this._metaToken = 0;
+  },
   mounted() {
     if (this.isAudio) {
       this.initAudioInfo();
@@ -148,6 +158,11 @@ export default {
     }
   },
   beforeUnmount() {
+    // 先标记销毁，避免随后仍在途的异步回调写已销毁实例
+    this._destroyed = true;
+    // 统一清理所有定时器（重试 setTimeout、菜单轮询链）
+    this.clearTimers();
+    // destroyPlayer 内部会 abort 掉所有 signal 注册的监听
     this.destroyPlayer();
     if (this.audioCover) {
       URL.revokeObjectURL(this.audioCover);
@@ -155,13 +170,49 @@ export default {
     }
   },
   methods: {
+    // 用 signal 统一注册监听：abort 时一次性摘除全部，避免 addEventListener 泄漏
+    addListener(el, type, fn, opts = {}) {
+      if (!el || !this._ac) return;
+      el.addEventListener(type, fn, { ...opts, signal: this._ac.signal });
+    },
+
+    // 收集定时器句柄，卸载时统一 clearTimeout，避免销毁后仍触发
+    setTimer(fn, delay) {
+      const id = setTimeout(() => {
+        this._timers.delete(id);
+        if (this._destroyed) return;
+        fn();
+      }, delay);
+      this._timers.add(id);
+      return id;
+    },
+
+    clearTimers() {
+      this._timers.forEach((id) => clearTimeout(id));
+      this._timers.clear();
+    },
+
     // ===== Plyr 播放器 =====
-    initPlayer() {
-      if (this.player) return;
-      
+    async initPlayer() {
+      if (this.player || this._playerLoading) return;
+
       const el = this.$refs.videoEl || this.$refs.audioEl;
       if (!el) return;
-      
+
+      // Plyr 改为真正需要播放器时才动态导入，避免首屏加载无关的音视频播放器代码
+      this._playerLoading = true;
+      const token = ++this._playerToken;
+      let Plyr;
+      try {
+        ({ default: Plyr } = await import('plyr'));
+      } catch (e) {
+        this._playerLoading = false;
+        return;
+      }
+      this._playerLoading = false;
+      // 导入期间可能已卸载/被停用：此时放弃初始化，避免在游离元素上建播放器
+      if (this._destroyed || token !== this._playerToken || !el.isConnected) return;
+
       // 重置重试计数器
       this.retryCount = 0;
       this.maxRetries = 3;
@@ -171,18 +222,24 @@ export default {
         ? ['play', 'progress', 'current-time', 'mute', 'volume']
         : ['play', 'progress', 'current-time', 'mute', 'volume', 'fullscreen'];
       
-      this.player = new Plyr(el, {
-        controls,
-        autoplay: this.isVideo,
-        resetOnEnd: true,
-      });
+      try {
+        this.player = new Plyr(el, {
+          controls,
+          autoplay: this.isVideo,
+          resetOnEnd: true,
+        });
+      } catch (e) {
+        // 构造失败时不抛出未处理的 Promise 拒绝，留给下次激活重试
+        this.player = null;
+        return;
+      }
       
       // 监听加载错误，自动重试
-      el.addEventListener('error', () => {
+      this.addListener(el, 'error', () => {
         if (this.retryCount < this.maxRetries) {
           this.retryCount++;
           console.warn(`Media load failed, retrying (${this.retryCount}/${this.maxRetries})...`);
-          setTimeout(() => {
+          this.setTimer(() => {
             if (el && this.src && this.player) {
               const baseSrc = this.src.split('?_retry=')[0];
               const retrySrc = baseSrc + (baseSrc.includes('?') ? '&' : '?') + '_retry=' + Date.now();
@@ -210,8 +267,9 @@ export default {
     // 多次尝试添加菜单
     scheduleMenuRetry() {
       const tryAdd = (attempt) => {
-        if (attempt >= 5 || this.menuAdded) return;
-        setTimeout(() => {
+        if (attempt >= 5 || this.menuAdded || this._destroyed) return;
+        // 用 setTimer 收集句柄，卸载时统一清理，防止链式 setTimeout 在销毁后继续跑
+        this.setTimer(() => {
           if (!this.menuAdded) {
             this.tryAddCustomMenu();
             tryAdd(attempt + 1);
@@ -310,7 +368,7 @@ export default {
       const playModeSubmenu = menuContainer.querySelector('.plyr-playmode-submenu');
       
       // 点击三点按钮切换菜单
-      menuBtn.addEventListener('click', (e) => {
+      this.addListener(menuBtn, 'click', (e) => {
         e.stopPropagation();
         dropdown.classList.toggle('show');
         speedSubmenu.classList.remove('show');
@@ -318,13 +376,13 @@ export default {
       });
       
       // 下载
-      downloadItem.addEventListener('click', () => {
+      this.addListener(downloadItem, 'click', () => {
         this.downloadMedia();
         dropdown.classList.remove('show');
       });
       
       // 播放速度子菜单
-      speedItem.addEventListener('click', (e) => {
+      this.addListener(speedItem, 'click', (e) => {
         e.stopPropagation();
         speedSubmenu.classList.toggle('show');
         if (playModeSubmenu) playModeSubmenu.classList.remove('show');
@@ -332,7 +390,7 @@ export default {
       
       // 选择速度
       menuContainer.querySelectorAll('.plyr-speed-option').forEach(opt => {
-        opt.addEventListener('click', () => {
+        this.addListener(opt, 'click', () => {
           const speed = parseFloat(opt.dataset.speed);
           if (this.player?.media) {
             this.player.media.playbackRate = speed;
@@ -346,14 +404,14 @@ export default {
       
       // 播放模式（仅音频）
       if (playModeItem && playModeSubmenu) {
-        playModeItem.addEventListener('click', (e) => {
+        this.addListener(playModeItem, 'click', (e) => {
           e.stopPropagation();
           playModeSubmenu.classList.toggle('show');
           speedSubmenu.classList.remove('show');
         });
         
         menuContainer.querySelectorAll('.plyr-playmode-option').forEach(opt => {
-          opt.addEventListener('click', () => {
+          this.addListener(opt, 'click', () => {
             const mode = opt.dataset.mode;
             setAudioPlayMode(mode);
             menuContainer.querySelectorAll('.plyr-playmode-option').forEach(o => o.classList.remove('active'));
@@ -364,12 +422,12 @@ export default {
         });
       }
       
-      // 点击外部关闭菜单
-      document.addEventListener('click', () => {
+      // 点击外部关闭菜单（document 级监听同样挂 signal，且不需要阻塞滚动）
+      this.addListener(document, 'click', () => {
         dropdown.classList.remove('show');
         speedSubmenu.classList.remove('show');
         if (playModeSubmenu) playModeSubmenu.classList.remove('show');
-      });
+      }, { capture: true, passive: true });
     },
     
     // 下载媒体文件
@@ -397,6 +455,15 @@ export default {
     },
     
     destroyPlayer() {
+      // 让仍在导入中的 initPlayer 结果失效
+      this._playerToken++;
+      // 一次性摘除所有通过 signal 注册的监听（含 document click）
+      this._ac?.abort();
+      // 组件未卸载时重建 controller，供下次激活重新注册监听
+      if (!this._destroyed) this._ac = new AbortController();
+      // 清理重试 / 菜单轮询等定时器
+      this.clearTimers();
+
       // 先获取原生媒体元素
       const mediaEl = this.$refs.videoEl || this.$refs.audioEl;
       
@@ -438,10 +505,16 @@ export default {
     },
 
     async tryReadMetadata() {
+      // 记录本次解析代次：卸载或重新解析后，过期结果直接丢弃
+      const token = ++this._metaToken;
       try {
-        const response = await fetch(this.src);
+        const response = await fetch(this.src, { signal: this._ac.signal });
+        if (this._destroyed || token !== this._metaToken) return;
         const blob = await response.blob();
+        // await 之后实例可能已卸载：不再继续解析，避免写已销毁实例
+        if (this._destroyed || token !== this._metaToken) return;
         const arrayBuffer = await blob.slice(0, 128 * 1024).arrayBuffer();
+        if (this._destroyed || token !== this._metaToken) return;
         const dataView = new DataView(arrayBuffer);
         if (dataView.getUint8(0) === 0x49 && dataView.getUint8(1) === 0x44 && dataView.getUint8(2) === 0x33) {
           this.parseID3v2(dataView, arrayBuffer);
@@ -496,7 +569,16 @@ export default {
         if (offset < data.length) {
           const imageData = data.slice(offset);
           const blob = new Blob([imageData], { type: 'image/jpeg' });
-          this.audioCover = URL.createObjectURL(blob);
+          // 卸载后不再创建 objectURL，创建了也立刻 revoke，避免 URL 永不释放
+          if (this._destroyed) return;
+          const url = URL.createObjectURL(blob);
+          if (this._destroyed) {
+            URL.revokeObjectURL(url);
+            return;
+          }
+          // 替换封面前先释放旧 URL，避免多次切换累积泄漏
+          if (this.audioCover) URL.revokeObjectURL(this.audioCover);
+          this.audioCover = url;
         }
       } catch (e) {}
     },

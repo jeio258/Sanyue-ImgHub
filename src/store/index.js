@@ -2,6 +2,51 @@ import { createStore } from 'vuex'
 import axios from '@/utils/axios';
 import createPersistedState from 'vuex-persistedstate';
 
+// Safari 无痕/配额满时 localStorage 会抛错；包装后降级为内存，避免 commit 时异常导致白屏。
+const safeStorage = (() => {
+  const memory = new Map();
+  const getLocalStorage = () => {
+    try {
+      return typeof localStorage !== 'undefined' ? localStorage : null;
+    } catch (e) {
+      return null;
+    }
+  };
+  return {
+    getItem(key) {
+      try {
+        const storage = getLocalStorage();
+        if (storage) return storage.getItem(key);
+      } catch (e) {
+        // 读取失败时使用内存副本
+      }
+      return memory.has(key) ? memory.get(key) : null;
+    },
+    setItem(key, value) {
+      try {
+        const storage = getLocalStorage();
+        if (storage) {
+          storage.setItem(key, value);
+          memory.set(key, value);
+          return;
+        }
+      } catch (e) {
+        // 写入失败时保持内存副本，不向调用方抛出
+      }
+      memory.set(key, value);
+    },
+    removeItem(key) {
+      memory.delete(key);
+      try {
+        const storage = getLocalStorage();
+        if (storage) storage.removeItem(key);
+      } catch (e) {
+        // 移除失败可忽略
+      }
+    }
+  };
+})();
+
 export default createStore({
   state: {
     userConfig: null,
@@ -54,9 +99,8 @@ export default createStore({
     storeAutoRetry: state => state.storeAutoRetry,
     storeExpire: state => state.storeExpire,
     adminUrlSettings: state => state.adminUrlSettings,
-    storeUploadFolder: (state) => {
-      return state.uploadFolder || localStorage.getItem('uploadFolder') || ''
-    },
+    // 只读 state，避免与 persistedstate 形成三源竞争。
+    storeUploadFolder: state => state.uploadFolder,
     useDarkMode: state => state.useDarkMode,
     cusDarkMode: state => state.cusDarkMode,
     storeAutoReUpload: state => state.autoReUpload,
@@ -122,8 +166,8 @@ export default createStore({
       state.cusDarkMode = cusDarkMode;
     },
     setStoreUploadFolder(state, folder) {
+      // 只更新 state，持久化统一交给 vuex-persistedstate，避免三源竞争。
       state.uploadFolder = folder
-      localStorage.setItem('uploadFolder', folder)
     },
     setStoreAutoReUpload(state, autoReUpload) {
       state.autoReUpload = autoReUpload;
@@ -172,6 +216,8 @@ export default createStore({
   modules: {
   },
   plugins: [createPersistedState({
+    // localStorage 不可用时用内存降级，保证 commit 不因存储异常中断。
+    storage: safeStorage,
     // 只持久化非敏感数据，不持久化认证状态
     paths: [
       'userConfig',

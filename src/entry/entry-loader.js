@@ -185,8 +185,8 @@
     completion = (async () => {
       try {
         if (!motionPreference.matches) {
-          // 快速启动也留一小段阅读时间；慢请求无需再额外等待完整一轮。
-          await sleep(Math.max(0, 900 - (performance.now() - startedAt), 450 - (performance.now() - titleUpdatedAt)));
+          // 只保留必要的最短可见时长（阅读 120ms / 标题 240ms），原先 450/900ms 会把 LCP 整体推后。
+          await sleep(Math.max(0, 240 - (performance.now() - titleUpdatedAt), 120));
         }
         await nextFrame();
         await nextFrame();
@@ -195,7 +195,7 @@
         root.classList.remove('entry-loading');
         app.removeAttribute('inert');
         loader.classList.add('is-leaving');
-        await sleep(motionPreference.matches ? 150 : 420);
+        await sleep(motionPreference.matches ? 100 : 200);
         loader.remove();
       }
     })();

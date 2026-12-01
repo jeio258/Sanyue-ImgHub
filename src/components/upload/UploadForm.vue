@@ -209,7 +209,6 @@
 
 <script>
 import axios from '@/utils/axios'
-import * as imageConversion from 'image-conversion'
 import { mapGetters } from 'vuex'
 import { buildFileUrls, updateFileListUrls, getUrlByFormat } from '@/utils/upload/urlBuilder'
 import { isUploadFormatError } from '@/utils/upload/fileFormat'
@@ -224,6 +223,25 @@ import {
     joinUploadFolder
 } from '@/utils/upload/directoryTraversal'
 import UploadFileItem from '@/components/upload/UploadFileItem.vue'
+import * as imageConversion from 'image-conversion'
+
+// 上传失败统一处理：401 也必须进入异常列表，否则文件项会永远停留在 uploading。
+// 写成模块级函数而非组件方法，避免测试用 partial context 时缺少方法而抛错。
+function handleUploadFailure(vm, file, err) {
+    vm.exceptionList.push(file)
+    file.onError(err, file.file)
+    if (err && err.response && err.response.status === 401) {
+        vm.$message?.error?.('登录已失效，请重新登录')
+    }
+}
+
+// 预览用的 blob URL 不会被浏览器自动回收，需要显式 revoke；仅处理 blob: 避免误清远端 URL。
+function releaseObjectUrl(item) {
+    if (item && typeof item.url === 'string' && item.url.startsWith('blob:')) {
+        URL.revokeObjectURL(item.url)
+        item.url = ''
+    }
+}
 
 const COPY_FORMATS = [
     { value: 'url', label: 'URL', initial: 'U', icon: 'link' },
@@ -438,6 +456,18 @@ mounted() {
 beforeUnmount() {
     document.removeEventListener('paste', this.handlePaste)
     document.removeEventListener('keydown', this.handlePasteShortcut)
+    // 卸载后定时器仍会触发自动重试，因此必须清理
+    if (this.retryTimer) {
+        clearTimeout(this.retryTimer)
+        this.retryTimer = null
+    }
+    // 终止所有进行中的上传，避免组件卸载后请求继续占用资源
+    this.abortControllers.forEach((controller) => {
+        controller.abort()
+    })
+    this.abortControllers.clear()
+    // 预览用 blob URL 不会自动回收，卸载时逐一释放避免内存泄漏
+    this.fileList.forEach((item) => releaseObjectUrl(item))
     // 清理状态
     this.uploadQueue = []
     this.fileList = []
@@ -644,6 +674,7 @@ methods: {
         }
 
         axios({
+            timeout: 0, // 上传/分片由 AbortController 取消，不受全局 30s 超时限制
             url: '/upload' + 
                 '?serverCompress=' + needServerCompress + 
                 '&uploadChannel=' + uploadChannel + 
@@ -668,14 +699,8 @@ methods: {
                 console.log('上传已取消:', file.file.name)
                 return
             }
-            if (err.response && err.response.status !== 401) {
-                this.exceptionList.push(file)
-                file.onError(err, file.file)
-            } else if (!err.response) {
-                // 网络错误（如 ERR_HTTP2_PROTOCOL_ERROR），也加入异常列表
-                this.exceptionList.push(file)
-                file.onError(err, file.file)
-            }
+            // 401 曾被两个分支同时排除，导致文件项永远停留在 uploading，统一交给失败处理
+            handleUploadFailure(this, file, err)
         }).finally(() => {
             // 清理 AbortController
             this.abortControllers.delete(file.file.uid)
@@ -722,6 +747,9 @@ methods: {
             }
         }
 
+        // 提前声明以便取消分支在文件项已被移除时仍能清理后端分片资源
+        let uploadId = null
+
         try {
             // 第一步：初始化分块上传，获取uploadId
             const initFormData = new FormData()
@@ -730,6 +758,7 @@ methods: {
             initFormData.append('totalChunks', totalChunks.toString())
 
             const initResponse = await axios({
+            timeout: 0, // 上传/分片由 AbortController 取消，不受全局 30s 超时限制
                 url: '/upload' + 
                     '?serverCompress=' + needServerCompress + 
                     '&uploadChannel=' + uploadChannel + 
@@ -748,7 +777,7 @@ methods: {
                 throw new Error(this.$t('uploadForm.chunkInitFailed') + ': ' + initResponse.data.message)
             }
 
-            const uploadId = initResponse.data.uploadId
+            uploadId = initResponse.data.uploadId
             console.log('分块上传初始化成功，uploadId:', uploadId)
 
             // 记录 totalChunks 和 uploadId 到文件项，用于后续清理
@@ -789,6 +818,7 @@ methods: {
                     if (hasError || isCancelled) return
                     try {
                         await axios({
+            timeout: 0, // 上传/分片由 AbortController 取消，不受全局 30s 超时限制
                             url: '/upload' + 
                                 '?serverCompress=' + needServerCompress + 
                                 '&uploadChannel=' + uploadChannel + 
@@ -819,6 +849,8 @@ methods: {
                         if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') {
                             isCancelled = true
                             console.log('分块上传已取消:', file.file.name)
+                            // 取消时也要清理已上传分片，否则后端会残留临时资源（清理失败仅告警）
+                            await this.cleanupUploadResources(uploadId, totalChunks)
                             return
                         }
                         retryCount++
@@ -859,6 +891,8 @@ methods: {
             // 如果被取消，直接返回
             if (isCancelled) {
                 console.log('分块上传已取消，跳过合并步骤')
+                // 并发池停止后再次确保清理后端分片资源（清理失败仅告警）
+                await this.cleanupUploadResources(uploadId, totalChunks)
                 return
             }
 
@@ -884,6 +918,7 @@ methods: {
             }
 
             const response = await axios({
+            timeout: 0, // 上传/分片由 AbortController 取消，不受全局 30s 超时限制
                 url: '/upload' + 
                     '?serverCompress=' + needServerCompress + 
                     '&uploadChannel=' + uploadChannel + 
@@ -907,6 +942,10 @@ methods: {
             // 如果是取消操作，不加入异常列表
             if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') {
                 console.log('分块上传已取消:', file.file.name)
+                // 取消时也要清理已上传分片，避免后端残留临时资源（清理失败仅告警）
+                if (uploadId) {
+                    await this.cleanupUploadResources(uploadId, totalChunks)
+                }
                 return
             }
             
@@ -924,14 +963,8 @@ methods: {
                     })
             }
             
-            if (err.response && err.response.status !== 401) {
-                this.exceptionList.push(file)
-                file.onError(err, file.file)
-            } else if (!err.response) {
-                // 网络错误，也加入异常列表
-                this.exceptionList.push(file)
-                file.onError(err, file.file)
-            }
+            // 401 曾被两个分支同时排除，导致文件项永远停留在 uploading，统一交给失败处理
+            handleUploadFailure(this, file, err)
         } finally {
             // 清理 AbortController
             this.abortControllers.delete(file.file.uid)
@@ -940,6 +973,8 @@ methods: {
         }
     },
     handleRemove(file) {
+        // 移除文件项前释放预览用 blob URL，避免对象 URL 泄漏
+        releaseObjectUrl(file)
         // 如果文件正在上传，取消上传
         if (this.abortControllers.has(file.uid)) {
             this.abortControllers.get(file.uid).abort()
@@ -977,6 +1012,8 @@ methods: {
             // 对上传渠道为外链的，不修改链接
             const uploadChannel = fileItem.uploadChannel || this.uploadChannel
             if (uploadChannel !== 'external') {
+                // 远端地址会覆盖预览用 blob URL，覆盖前先释放旧对象 URL
+                releaseObjectUrl(fileItem)
                 const result = Array.isArray(response.data) ? response.data[0] : response.data
                 const srcID = result.src.replace('/file/', '')
                 fileItem.url = `${window.location.protocol}//${window.location.host}/file/` + srcID
@@ -1156,6 +1193,8 @@ methods: {
                 controller.abort()
             })
             this.abortControllers.clear()
+            // 清空列表前释放所有预览用 blob URL，避免对象 URL 泄漏
+            this.fileList.forEach((item) => releaseObjectUrl(item))
             // 清空上传队列
             this.uploadQueue = []
             // 清空文件列表
@@ -1173,6 +1212,10 @@ methods: {
     },
     clearSuccessList() {
         if (this.uploadSuccessCount > 0) {
+            // 移除成功项前释放仍保留的预览用 blob URL，避免对象 URL 泄漏
+            this.fileList
+                .filter(item => item.status === 'done' || item.status === 'success')
+                .forEach((item) => releaseObjectUrl(item))
             this.fileList = this.fileList.filter(item => item.status !== 'done' && item.status !== 'success')
             this.$message({
                 type: 'success',
@@ -1518,6 +1561,7 @@ methods: {
             file.onProgress({ percent: 10, file: file.file });
             console.log('Getting LFS upload URL...');
             const uploadInfoRes = await axios({
+            timeout: 0, // 上传/分片由 AbortController 取消，不受全局 30s 超时限制
                 url: '/upload/huggingface/getUploadUrl' + expireQuery(this.expire, '?'),
                 method: 'post',
                 data: {
@@ -1580,6 +1624,7 @@ methods: {
             file.onProgress({ percent: 95, file: file.file });
             console.log('Committing file...');
             const commitRes = await axios({
+            timeout: 0, // 上传/分片由 AbortController 取消，不受全局 30s 超时限制
                 url: '/upload/huggingface/commitUpload' + expireQuery(this.expire, '?'),
                 method: 'post',
                 data: {
@@ -1759,12 +1804,6 @@ methods: {
         if (!glow) return;
         glow.style.opacity = '0';
     },
-},
-beforeDestroy() {
-    // 清理定时器
-    if (this.retryTimer) {
-        clearTimeout(this.retryTimer);
-    }
 }
 }
 </script>

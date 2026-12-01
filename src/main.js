@@ -1,19 +1,23 @@
 import { createApp, nextTick } from 'vue'
 import { createHead } from '@vueuse/head'; // 导入 createHead
-import ElementPlus, { messageConfig } from 'element-plus'
+import { messageConfig } from 'element-plus'
 import 'element-plus/es/components/message/style/css'
 import 'element-plus/es/components/message-box/style/css'
+import 'element-plus/es/components/loading/style/css'
+// 按需安装：只注册项目实际用到的全局方法/指令，替代全量 app.use(ElementPlus)
+import elementPlusOndemand from './plugins/element-plus-ondemand'
 
 import { library } from '@fortawesome/fontawesome-svg-core';
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
 import fontAwesomeIcons from './utils/fontawesomeIcons';
 
 import App from './App.vue'
-import router from './router'
+import router, { prefetchSession } from './router'
 import store from './store'
 import i18n, { initializeLocale } from './locales'
 
-import * as ElementPlusIconsVue from '@element-plus/icons-vue'
+// 只注册模板里实际引用的图标，避免全量 293 个图标进入首屏
+import { Checked, CircleCheck, Delete, Failed, Link as LinkIcon, List, Loading } from '@element-plus/icons-vue'
 import 'element-plus/theme-chalk/dark/css-vars.css'
 import './styles/global.css'
 
@@ -30,7 +34,8 @@ const app = createApp(App);
 const head = createHead(); // 创建 head 对象
 
 app.component('font-awesome-icon', FontAwesomeIcon);
-for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
+const elementIcons = { Checked, CircleCheck, Delete, Failed, Link: LinkIcon, List, Loading };
+for (const [key, component] of Object.entries(elementIcons)) {
     app.component(key, component)
 }
 
@@ -104,9 +109,12 @@ const presetSiteIcon = (isDarkMode, userConfig) => {
     document.head.appendChild(maskIconLink);
 };
 
-store.dispatch('fetchUserConfig', window.__siteEntryBootstrap?.configReady).then(() => {
+// 会话检查与配置请求并行，不再等配置完成才发起
+prefetchSession()
+
+store.dispatch('fetchUserConfig', window.__siteEntryBootstrap?.configReady).then(async () => {
     // 优先恢复用户选择；没有持久化选择时使用网页默认语言
-    initializeLocale(store.getters.userConfig?.defaultLanguage);
+    await initializeLocale(store.getters.userConfig?.defaultLanguage);
 
     // 初始化时应用 dark 模式
     initDarkModeClass();
@@ -133,10 +141,10 @@ store.dispatch('fetchUserConfig', window.__siteEntryBootstrap?.configReady).then
     });
 }).catch(error => {
     console.error('Failed to load user configuration:', error);
-    initializeLocale();
+    initializeLocale().catch(() => {});
 }).finally(async () => {
     window.__siteEntry?.updateConfig(store.getters.userConfig, i18n.global.locale, true);
-    app.use(store).use(router).use(ElementPlus).use(i18n).use(head);
+    app.use(store).use(router).use(elementPlusOndemand).use(i18n).use(head);
     // 等待初始鉴权重定向、路由组件与其样式，再挂载和启动入场过渡。
     try {
         await router.isReady();

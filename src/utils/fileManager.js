@@ -8,6 +8,18 @@ class FileManager {
         this.FILE_LIST_PATH = 'data/fileList.json';
         this.fileListCache = null;
         this.storageWarningShown = false;
+        // 记录当前目录与缓存归属目录，切目录后只使用匹配的缓存
+        this.currentDirKey = '';
+        this.cacheDirKey = null; // null 表示目录未知（兼容旧缓存或直接更新缓存）
+    }
+
+    // 目录参数整体编码，保留后端 decodeURIComponent 后按原路径解析的约定
+    encodeDirParam(dir) {
+        return encodeURIComponent(dir || '');
+    }
+
+    normalizeDirKey(dir) {
+        return dir || '';
     }
 
     // 从本地存储读取文件列表
@@ -22,23 +34,32 @@ class FileManager {
 
     getMutableFileList() {
         if (this.fileListCache) {
+            // 只复用当前目录的缓存，避免切换目录后返回上一个目录的数据
+            if (this.cacheDirKey !== null && this.cacheDirKey !== this.currentDirKey) {
+                return this.createEmptyFileList();
+            }
             return this.fileListCache;
         }
 
         try {
             const fileList = localStorage.getItem(this.FILE_LIST_PATH);
             this.fileListCache = fileList ? JSON.parse(fileList) : this.createEmptyFileList();
+            // localStorage 旧缓存没有目录标记，先按未知目录兼容读取
+            this.cacheDirKey = null;
             return this.fileListCache;
         } catch (error) {
             console.error('Error reading local file list:', error);
             this.fileListCache = this.createEmptyFileList();
+            this.cacheDirKey = null;
             return this.fileListCache;
         }
     }
 
     // 更新内存缓存，并尽量持久化到 localStorage
-    updateFileListCache(fileList) {
+    updateFileListCache(fileList, dirKey = null) {
         this.fileListCache = fileList || this.createEmptyFileList();
+        // 记录本次缓存所属目录，供后续请求判断缓存是否仍然有效
+        this.cacheDirKey = dirKey === null ? null : this.normalizeDirKey(dirKey);
         const persisted = this.persistFileListCache();
 
         return {
@@ -209,9 +230,12 @@ class FileManager {
 
     // 更新文件列表
     async refreshFileList(dir, search = '', includeTags = '', excludeTags = '', filters = {}, recursive = false) {
+        const requestDirKey = this.normalizeDirKey(dir);
+        // 立即记录最新目录，旧目录响应返回时据此丢弃，避免覆盖新结果
+        this.currentDirKey = requestDirKey;
         search = search.trim();
         try {
-            let url = `/api/manage/list?count=60&dir=${dir}&search=${encodeURIComponent(search)}`;
+            let url = `/api/manage/list?count=60&dir=${this.encodeDirParam(dir)}&search=${encodeURIComponent(search)}`;
             if (recursive) url += '&recursive=true';
             if (includeTags) {
                 url += `&includeTags=${encodeURIComponent(includeTags)}`;
@@ -226,11 +250,13 @@ class FileManager {
                 method: 'GET',
             });
             const newFileList = await response.json();
+            // 目录已经切换时直接丢弃旧响应，不写入缓存
+            if (this.currentDirKey !== requestDirKey) return false;
             if (!newFileList.isIndexedResponse) {
                 ElMessage.warning(i18n.global.t('dashboard.indexingWarning'));
             }
-            // 保存包含新字段的完整数据
-            return this.updateFileListCache(newFileList).cacheUpdated;
+            // 保存包含新字段的完整数据，并标记缓存所属目录
+            return this.updateFileListCache(newFileList, requestDirKey).cacheUpdated;
         } catch (error) {
             console.error('Error refreshing file list:', error);
             return false;
@@ -239,12 +265,17 @@ class FileManager {
 
     // 读取更多数据
     async loadMoreFiles(dir, search = '', includeTags = '', excludeTags = '', count = 60, filters = {}, recursive = false) {
+        const requestDirKey = this.normalizeDirKey(dir);
+        // 缓存已标记其它目录时说明目录已切换，丢弃该次过期的追加请求
+        if (this.cacheDirKey !== null && this.cacheDirKey !== requestDirKey) return false;
+        // 当前目录未知时以本次请求目录为准，保持追加数据归属一致
+        this.currentDirKey = requestDirKey;
         search = search.trim();
         try {
             const fileList = this.getMutableFileList();
             const start = fileList.files.length;
 
-            let url = `/api/manage/list?dir=${dir}&start=${start}&count=${count}&search=${encodeURIComponent(search)}`;
+            let url = `/api/manage/list?dir=${this.encodeDirParam(dir)}&start=${start}&count=${count}&search=${encodeURIComponent(search)}`;
             if (recursive) url += '&recursive=true';
             if (includeTags) {
                 url += `&includeTags=${encodeURIComponent(includeTags)}`;
@@ -260,8 +291,10 @@ class FileManager {
             });
            
             const moreFiles = await response.json();
+            // 目录已经切换时不再追加，避免旧目录数据混入当前列表
+            if (this.currentDirKey !== requestDirKey) return false;
             fileList.files.push(...moreFiles.files);
-            return this.updateFileListCache(fileList).cacheUpdated;
+            return this.updateFileListCache(fileList, requestDirKey).cacheUpdated;
         } catch (error) {
             console.error('Error loading more files:', error);
             return { files: [], directories: [] };
