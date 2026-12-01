@@ -8,14 +8,10 @@ const instance = axios.create({
   timeout: 30000,
 });
 
-// 读取 authCode：优先 localStorage，其次当前页面 URL 的 ?authCode= 参数，取不到返回空串。
+// 读取 authCode：只从当前页面 URL 的 ?authCode= 参数取（分享链接入口）。
+// 原实现还读 localStorage.authCode，但全仓没有任何写入点，属于死分支，已移除。
+// 不把 URL 中的 authCode 持久化，避免凭证长期留在本地。
 function readAuthCode() {
-  try {
-    const stored = localStorage.getItem('authCode');
-    if (stored) return stored;
-  } catch (e) {
-    // localStorage 不可用时静默降级到 URL 参数
-  }
   try {
     return new URLSearchParams(window.location.search).get('authCode') || '';
   } catch (e) {

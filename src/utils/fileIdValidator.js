@@ -9,7 +9,9 @@
  * 非法字符包括: \ : * ? " ' < > | 空格 ( ) [ ] { } # % ^ ` ~ ; @ & = + $ ,
  * 与 pathValidator.js 保持一致
  */
-const INVALID_CHARS = /[\\:\*\?"'<>\| \(\)\[\]\{\}#%\^`~;@&=\+\$,]/;
+import { INVALID_PATH_CHARS } from './pathValidator';
+
+const INVALID_CHARS = INVALID_PATH_CHARS;
 
 /**
  * 验证 File_ID 格式

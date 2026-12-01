@@ -147,10 +147,6 @@ export async function computeSha256(file) {
         sha256.update(new Uint8Array(buffer))
         offset += CHUNK_SIZE
 
-        // 每处理 20MB 打印一次进度
-        if (offset % (20 * 1024 * 1024) < CHUNK_SIZE) {
-            console.log(`SHA256 progress: ${Math.min(100, Math.round(offset / file.size * 100))}%`)
-        }
     }
 
     return sha256.digest()

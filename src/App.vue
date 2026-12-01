@@ -95,7 +95,6 @@ export default {
           }
         })
         
-        console.log('OverlayScrollbars initialized successfully')
       } catch (error) {
         console.error('Failed to initialize OverlayScrollbars:', error)
       }

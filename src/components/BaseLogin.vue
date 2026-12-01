@@ -1,6 +1,6 @@
 <template>
     <div class="login" :style="viewportStyle">
-        <ToggleDark class="toggle-dark" data-entry="down" data-entry-group="login-tools"/>
+        <ThemeToggle class="toggle-dark" data-entry="down" data-entry-group="login-tools"/>
         <LanguageSwitcher class="language-switcher" data-entry="down" data-entry-group="login-tools"/>
         <Logo />
         <div class="login-container" data-entry="up">
@@ -50,7 +50,7 @@
 
 <script>
 import Footer from '@/components/Footer.vue';
-import ToggleDark from '@/components/ToggleDark.vue';
+import ThemeToggle from '@/components/common/ThemeToggle.vue';
 import LanguageSwitcher from '@/components/LanguageSwitcher.vue';
 import Logo from '@/components/Logo.vue';
 import { mapGetters } from 'vuex';
@@ -129,7 +129,7 @@ export default {
     },
     components: {
         Footer,
-        ToggleDark,
+        ThemeToggle,
         LanguageSwitcher,
         Logo
     },

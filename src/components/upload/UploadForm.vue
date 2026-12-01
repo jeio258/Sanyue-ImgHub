@@ -213,6 +213,7 @@ import { mapGetters } from 'vuex'
 import { buildFileUrls, updateFileListUrls, getUrlByFormat } from '@/utils/upload/urlBuilder'
 import { isUploadFormatError } from '@/utils/upload/fileFormat'
 import { computeSha256 } from '@/utils/upload/sha256'
+import { appendHistory } from '@/utils/uploadHistory'
 import { expireQuery } from '@/utils/fileExpiry'
 import { isAnimatedImage } from '@/utils/upload/animatedImage'
 import { ensureFileType, getFileExtension, getFileTypeCategory, normalizeMimeType, resolveFileType } from '@/utils/mimeTypes'
@@ -663,10 +664,8 @@ methods: {
         // HuggingFace 渠道：在前端预计算 SHA256，避免后端 CPU 超时
         if (uploadChannel === 'huggingface') {
             try {
-                console.log('Computing SHA256 for HuggingFace upload...')
                 const sha256 = await computeSha256(file.file)
                 formData.append('sha256', sha256)
-                console.log('SHA256 computed:', sha256)
             } catch (err) {
                 console.error('Failed to compute SHA256:', err)
                 // 继续上传，让后端计算（可能会超时）
@@ -696,7 +695,6 @@ methods: {
         }).catch(err => {
             // 如果是取消操作，不加入异常列表
             if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') {
-                console.log('上传已取消:', file.file.name)
                 return
             }
             // 401 曾被两个分支同时排除，导致文件项永远停留在 uploading，统一交给失败处理
@@ -739,9 +737,7 @@ methods: {
         let precomputedSha256 = null
         if (uploadChannel === 'huggingface') {
             try {
-                console.log('Computing SHA256 for HuggingFace chunked upload...')
                 precomputedSha256 = await computeSha256(file.file)
-                console.log('SHA256 computed:', precomputedSha256)
             } catch (err) {
                 console.error('Failed to compute SHA256:', err)
             }
@@ -778,8 +774,6 @@ methods: {
             }
 
             uploadId = initResponse.data.uploadId
-            console.log('分块上传初始化成功，uploadId:', uploadId)
-
             // 记录 totalChunks 和 uploadId 到文件项，用于后续清理
             const fileItem = this.fileList.find(item => item.uid === file.file.uid)
             if (fileItem) {
@@ -848,7 +842,6 @@ methods: {
                         // 如果是取消操作，直接返回
                         if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') {
                             isCancelled = true
-                            console.log('分块上传已取消:', file.file.name)
                             // 取消时也要清理已上传分片，否则后端会残留临时资源（清理失败仅告警）
                             await this.cleanupUploadResources(uploadId, totalChunks)
                             return
@@ -890,7 +883,6 @@ methods: {
 
             // 如果被取消，直接返回
             if (isCancelled) {
-                console.log('分块上传已取消，跳过合并步骤')
                 // 并发池停止后再次确保清理后端分片资源（清理失败仅告警）
                 await this.cleanupUploadResources(uploadId, totalChunks)
                 return
@@ -941,7 +933,6 @@ methods: {
         } catch (err) {
             // 如果是取消操作，不加入异常列表
             if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') {
-                console.log('分块上传已取消:', file.file.name)
                 // 取消时也要清理已上传分片，避免后端残留临时资源（清理失败仅告警）
                 if (uploadId) {
                     await this.cleanupUploadResources(uploadId, totalChunks)
@@ -956,7 +947,6 @@ methods: {
             if (fileItem && fileItem.uploadId) {
                 this.cleanupUploadResources(fileItem.uploadId, fileItem.totalChunks)
                     .then(() => {
-                        console.log(`已清理分块上传失败的资源: ${fileItem.uploadId}`)
                     })
                     .catch(cleanupError => {
                         console.warn('清理分块上传失败资源时出错:', cleanupError)
@@ -999,7 +989,6 @@ methods: {
                 withAuthCode: true,
                 timeout: 5000
             })
-            console.log(`清理上传资源成功: ${uploadId}`)
         } catch (error) {
             console.warn('清理上传资源失败:', error)
         }
@@ -1043,15 +1032,12 @@ methods: {
     },
     saveToHistory(fileItem) {
         try {
-            const history = JSON.parse(localStorage.getItem('uploadHistory') || '[]')
-            const newRecord = {
+            appendHistory({
                 name: fileItem.name,
                 url: fileItem.finalURL,
                 time: Date.now(),
                 type: fileItem.type || resolveFileType(fileItem.name)
-            }
-            history.push(newRecord)
-            localStorage.setItem('uploadHistory', JSON.stringify(history))
+            })
         } catch (e) {
             console.error('Failed to save history', e)
         }
@@ -1102,7 +1088,6 @@ methods: {
                     if (convertedFile) {
                         processedFile = convertedFile
                         convertedToWebp = normalizeMimeType(convertedFile.type) === 'image/webp'
-                        console.log(`WebP转换成功: ${file.name} -> ${convertedFile.name}, 大小: ${(file.size/1024).toFixed(1)}KB -> ${(convertedFile.size/1024).toFixed(1)}KB`)
                     }
                 } catch (err) {
                     console.warn('WebP转换失败，使用原文件:', err)
@@ -1434,7 +1419,7 @@ methods: {
                                                 onError: (error, file) => this.handleError(error, file) });
                                         }
                                     }).catch((err) => {
-                                        console.log(err);
+                                        console.error(err);
                                     });
                                 }
                             } else {
@@ -1538,18 +1523,13 @@ methods: {
         const targetUploadFolder = this.getFileUploadFolder(file);
 
         try {
-            console.log('=== HuggingFace Direct Upload ===');
-            console.log('File:', file.file.name, 'Size:', file.file.size);
 
             // 1. 计算 SHA256
             file.onProgress({ percent: 5, file: file.file });
-            console.log('Computing SHA256...');
             const sha256 = await computeSha256(file.file);
-            console.log('SHA256:', sha256);
 
             // 检查是否已取消
             if (abortController.signal.aborted) {
-                console.log('HuggingFace 上传已取消:', file.file.name);
                 return;
             }
 
@@ -1559,7 +1539,6 @@ methods: {
 
             // 3. 获取 LFS 上传 URL
             file.onProgress({ percent: 10, file: file.file });
-            console.log('Getting LFS upload URL...');
             const uploadInfoRes = await axios({
             timeout: 0, // 上传/分片由 AbortController 取消，不受全局 30s 超时限制
                 url: '/upload/huggingface/getUploadUrl' + expireQuery(this.expire, '?'),
@@ -1583,11 +1562,9 @@ methods: {
             }
 
             const uploadInfo = uploadInfoRes.data;
-            console.log('Upload info:', uploadInfo);
 
             // 检查文件是否已存在
             if (uploadInfo.alreadyExists) {
-                console.log('File already exists in LFS, skipping upload');
                 file.onProgress({ percent: 90, file: file.file });
             } else if (uploadInfo.needsLfs && uploadInfo.uploadAction) {
                 // 4. 直接上传到 S3
@@ -1598,7 +1575,6 @@ methods: {
                     await this.uploadToHuggingFaceMultipart(file, uploadInfo, abortController);
                 } else {
                     // 基本上传
-                    console.log('Uploading to S3 (basic)...');
                     const uploadRes = await fetch(href, {
                         method: 'PUT',
                         headers: header || {},
@@ -1610,19 +1586,16 @@ methods: {
                         const error = await uploadRes.text();
                         throw new Error(`S3 upload failed: ${uploadRes.status} - ${error}`);
                     }
-                    console.log('S3 upload complete');
                 }
             }
 
             // 检查是否已取消
             if (abortController.signal.aborted) {
-                console.log('HuggingFace 上传已取消:', file.file.name);
                 return;
             }
 
             // 5. 提交文件引用
             file.onProgress({ percent: 95, file: file.file });
-            console.log('Committing file...');
             const commitRes = await axios({
             timeout: 0, // 上传/分片由 AbortController 取消，不受全局 30s 超时限制
                 url: '/upload/huggingface/commitUpload' + expireQuery(this.expire, '?'),
@@ -1644,13 +1617,11 @@ methods: {
                 throw new Error(commitRes.data.error || 'Failed to commit file');
             }
 
-            console.log('Upload complete:', commitRes.data);
             file.onSuccess(commitRes, file.file);
 
         } catch (err) {
             // 如果是取消操作，不加入异常列表
             if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED' || err.name === 'AbortError') {
-                console.log('HuggingFace 上传已取消:', file.file.name);
                 return;
             }
             console.error('HuggingFace direct upload error:', err);
@@ -1671,7 +1642,6 @@ methods: {
 
         // 获取所有分片的上传 URL
         const parts = Object.keys(header).filter(key => /^[0-9]+$/.test(key));
-        console.log(`Multipart upload: ${parts.length} parts, chunk size: ${chunkSize}`);
 
         const completeParts = [];
         const totalParts = parts.length;
@@ -1679,7 +1649,6 @@ methods: {
         for (const part of parts) {
             // 检查是否已取消
             if (abortController && abortController.signal.aborted) {
-                console.log('HuggingFace 分片上传已取消');
                 throw new DOMException('Upload cancelled', 'AbortError');
             }
 
@@ -1688,7 +1657,6 @@ methods: {
             const end = Math.min(start + chunkSize, file.file.size);
             const chunk = file.file.slice(start, end);
 
-            console.log(`Uploading part ${part}/${totalParts}`);
             const response = await fetch(header[part], {
                 method: 'PUT',
                 body: chunk,
@@ -1713,12 +1681,10 @@ methods: {
 
         // 检查是否已取消
         if (abortController && abortController.signal.aborted) {
-            console.log('HuggingFace 分片上传已取消');
             throw new DOMException('Upload cancelled', 'AbortError');
         }
 
         // 完成分片上传
-        console.log('Completing multipart upload...');
         const completeResponse = await fetch(completionUrl, {
             method: 'POST',
             headers: {
@@ -1737,7 +1703,6 @@ methods: {
             throw new Error(`Multipart complete failed: ${completeResponse.status} - ${error}`);
         }
 
-        console.log('Multipart upload complete');
     },
     // 将图片转换为 WebP 格式
     async convertImageToWebp(file) {

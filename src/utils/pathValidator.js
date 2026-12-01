@@ -2,7 +2,11 @@
  * 路径验证器模块
  * 提供共享的文件夹路径验证功能，供 AdminDashBoard 和 UploadHome 共同使用
  */
+
 import i18n from '@/locales'
+
+// 与 fileIdValidator 共用同一份定义，避免两处各写一遍导致校验口径漂移
+export const INVALID_PATH_CHARS = /[\\:\*\?"'<>\| \(\)\[\]\{\}#%\^`~;@&=\+\$,]/;
 
 /**
  * 验证文件夹路径的合法性
@@ -57,7 +61,7 @@ export function validateFolderPath(path, { strict = true } = {}) {
     
     // 检查路径是否包含非法字符
     // 非法字符包括: \ : * ? " ' < > | 空格 ( ) [ ] { } # % ^ ` ~ ; @ & = + $ ,
-    const invalidChars = /[\\:\*\?"'<>\| \(\)\[\]\{\}#%\^`~;@&=\+\$,]/;
+    const invalidChars = INVALID_PATH_CHARS;
     if (invalidChars.test(path)) {
         return { 
             valid: false, 

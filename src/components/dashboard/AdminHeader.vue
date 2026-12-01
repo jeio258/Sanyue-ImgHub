@@ -18,6 +18,7 @@
 </template>
 
 <script>
+import { logout } from '@/services/auth';
 import DashboardTabs from '@/components/DashboardTabs.vue';
 import AdminHeaderActions from './AdminHeaderActions.vue';
 import { OverlayScrollbars } from 'overlayscrollbars';
@@ -64,13 +65,8 @@ export default {
             this.reservedSpace = `${header.offsetTop + header.offsetHeight + 12}px`;
         },
         handleLogout() {
-            const url = process.env.NODE_ENV === 'production' ? '/api/auth/logout' : '/api/api/auth/logout';
-            fetch(url, {
-                method: 'POST',
-                credentials: 'include',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ authType: 'admin' })
-            }).finally(() => {
+            // 统一走 services/auth，避免这里手拼 '/api/api/' 前缀（dev 与 prod 规则不同）
+            logout('admin').finally(() => {
                 this.$store.commit('setAdminLoggedIn', false);
                 this.$router.push('/adminLogin');
             });

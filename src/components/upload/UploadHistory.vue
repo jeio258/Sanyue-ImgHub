@@ -110,6 +110,8 @@
 </template>
 
 <script>
+import { clearHistory as clearStoredHistory, readHistory, removeHistory } from '@/utils/uploadHistory';
+import { formatClock } from '@/utils/date';
 import { isImageFile, isVideoFile } from '@/utils/mimeTypes'
 
 export default {
@@ -176,9 +178,8 @@ export default {
         },
         loadAllHistory() {
             try {
-                const history = JSON.parse(localStorage.getItem('uploadHistory') || '[]')
-                // Sort by time desc
-                this.allHistory = history.sort((a, b) => b.time - a.time)
+                // 每次读最新值，避免用过期快照覆盖其他组件写入的记录
+                this.allHistory = readHistory().sort((a, b) => b.time - a.time)
                 this.totalCount = this.allHistory.length
             } catch (e) {
                 console.error('Failed to load history', e)
@@ -227,7 +228,7 @@ export default {
                 this.allHistory = []
                 this.totalCount = 0
                 this.currentPage = 0
-                localStorage.removeItem('uploadHistory')
+                clearStoredHistory()
                 this.$message.success(this.$t('uploadHistory.recordsCleared'))
             }).catch(() => {})
         },
@@ -242,9 +243,9 @@ export default {
                 this.allHistory = this.allHistory.filter(i => i.time !== item.time)
                 this.totalCount = this.allHistory.length
                 
-                // Update localStorage
+                // 只删这一条并基于最新存储重写，不用组件快照整体覆盖
                 try {
-                    localStorage.setItem('uploadHistory', JSON.stringify(this.allHistory))
+                    removeHistory(item.time)
                     this.$message.success(this.$t('uploadHistory.recordDeleted'))
                 } catch (e) {
                     console.error('Failed to update history', e)
@@ -254,14 +255,7 @@ export default {
         isImage: isImageFile,
         isVideo: isVideoFile,
         formatTime(timestamp) {
-            const date = new Date(timestamp)
-            const year = date.getFullYear()
-            const month = String(date.getMonth() + 1).padStart(2, '0')
-            const day = String(date.getDate()).padStart(2, '0')
-            const hours = String(date.getHours()).padStart(2, '0')
-            const minutes = String(date.getMinutes()).padStart(2, '0')
-            const seconds = String(date.getSeconds()).padStart(2, '0')
-            return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`
+            return formatClock(timestamp)
         },
         copyLink(url) {
             navigator.clipboard.writeText(url).then(() => {

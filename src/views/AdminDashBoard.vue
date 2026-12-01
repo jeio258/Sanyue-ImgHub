@@ -500,6 +500,7 @@
 </template>
 
 <script>
+import { requestElementFullscreen } from '@/utils/fullscreen';
 import { mapGetters } from 'vuex';
 import AdminHeader from '@/components/dashboard/AdminHeader.vue';
 import TagManagementDialog from '@/components/dashboard/TagManagementDialog.vue';
@@ -1000,9 +1001,6 @@ methods: {
             this.searchIncludeTags = includeTags.join(',');
             this.searchExcludeTags = excludeTags.join(',');
             
-            console.log('Search keywords:', this.searchKeywords);
-            console.log('Include tags:', this.searchIncludeTags);
-            console.log('Exclude tags:', this.searchExcludeTags);
         } else {
             this.searchKeywords = '';
             this.searchIncludeTags = '';
@@ -1130,7 +1128,7 @@ methods: {
             this.showdetailDialog = false;
             })
             .catch(() => this.$message.error(this.$t('dashboard.deleteFailed')));
-        }).catch(() => console.log('Delete cancelled'));
+        }).catch(() => {});
     },
     handleBlock(key) {
         this.$confirm(this.$t('dashboard.blockConfirm'), this.$t('dashboard.deleteConfirmTitle'), {
@@ -1154,7 +1152,7 @@ methods: {
             })
             .catch(() => this.$message.error(this.$t('dashboard.blockFailed')));
         }).catch(
-            () => console.log('Block cancelled')
+            () => {}
         );
     },
     handleWhite(key) {
@@ -1179,7 +1177,7 @@ methods: {
             })
             .catch(() => this.$message.error(this.$t('dashboard.whiteFailed')));
         }).catch(
-            () => console.log('White cancelled')
+            () => {}
         );
     },
     handleDelete(index, key) {
@@ -1208,7 +1206,7 @@ methods: {
                 this.$message.success(this.$t('dashboard.deleteSuccess'));
             })
             .catch(() => this.$message.error(this.$t('dashboard.deleteFailed')));
-        }).catch(() => console.log('Delete cancelled'));
+        }).catch(() => {});
     },
     handleBatchDelete() {
         this.$confirm(this.$t('dashboard.batchDeleteConfirm'), this.$t('dashboard.deleteConfirmTitle'), {
@@ -1239,7 +1237,7 @@ methods: {
                 this.$message.success(this.$t('dashboard.batchDeleteSuccess'));
             })
             .catch(() => this.$message.error(this.$t('dashboard.batchDeleteFailed')));
-        }).catch(() => console.log('Batch delete cancelled'));
+        }).catch(() => {});
     },
     async handleBatchCopy() {
         // 分离文件和文件夹
@@ -1427,19 +1425,7 @@ methods: {
         return folders.concat(files);
     },
     handleVideoClick(event) {
-        const videoElement = event.target;
-        if (videoElement.requestFullscreen) {
-            videoElement.requestFullscreen();
-        } else if (videoElement.webkitRequestFullscreen) {
-            // Safari/Old Chrome
-            videoElement.webkitRequestFullscreen();
-        } else if (videoElement.mozRequestFullScreen) {
-            // Firefox
-            videoElement.mozRequestFullScreen();
-        } else if (videoElement.msRequestFullscreen) {
-            // IE/Edge
-            videoElement.msRequestFullscreen();
-        }
+        requestElementFullscreen(event.target);
     },
 
     handleSelectPage() {
@@ -1615,7 +1601,7 @@ methods: {
                     this.$message.success(this.$t('dashboard.batchBlockSuccess'));
                 })
                 .catch(() => this.$message.error(this.$t('dashboard.batchBlockFailed')));
-        }).catch(() => console.log('Batch block cancelled'));
+        }).catch(() => {});
     },
     handleBatchWhite(){
         this.$confirm(this.$t('dashboard.batchWhiteConfirm'), this.$t('dashboard.deleteConfirmTitle'), {
@@ -1644,7 +1630,7 @@ methods: {
                     this.$message.success(this.$t('dashboard.batchWhiteSuccess'));
                 })
                 .catch(() => this.$message.error(this.$t('dashboard.batchWhiteFailed')));
-        }).catch(() => console.log('Batch white cancelled'));
+        }).catch(() => {});
     },
     async handleBatchDownload() {
         try {

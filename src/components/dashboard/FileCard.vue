@@ -119,6 +119,7 @@
 </template>
 
 <script>
+import { requestElementFullscreen } from '@/utils/fullscreen';
 import { useExpiryClock } from '@/utils/dashboard/useExpiryClock';
 import { isImageFile, isVideoFile, isAudioFile } from '@/utils/mimeTypes';
 import { formatExpiresAt, getExpiresAt, getExpiryState } from '@/utils/fileExpiry';
@@ -190,16 +191,7 @@ export default {
             this.videoError = true;
         },
         handleVideoClick(e) {
-            const video = e.target;
-            if (video.requestFullscreen) {
-                video.requestFullscreen();
-            } else if (video.webkitRequestFullscreen) {
-                video.webkitRequestFullscreen();
-            } else if (video.mozRequestFullScreen) {
-                video.mozRequestFullScreen();
-            } else if (video.msRequestFullscreen) {
-                video.msRequestFullscreen();
-            }
+            requestElementFullscreen(e.target);
         },
         handleFullscreenChange(e) {
             const video = e.target;

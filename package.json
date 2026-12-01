@@ -6,13 +6,13 @@
     "serve": "vue-cli-service serve",
     "build": "vue-cli-service build",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "fonts:subset": "node scripts/subset-fonts.mjs"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.1",
     "@fortawesome/fontawesome-svg-core": "^7.2.0",
     "@fortawesome/free-brands-svg-icons": "^7.2.0",
-    "@fortawesome/free-regular-svg-icons": "^7.2.0",
     "@fortawesome/free-solid-svg-icons": "^7.2.0",
     "@fortawesome/vue-fontawesome": "^3.2.0",
     "@vueuse/core": "^12.3.0",
@@ -21,7 +21,6 @@
     "chart.js": "^4.5.0",
     "core-js": "^3.38.1",
     "element-plus": "^2.8.2",
-    "http-proxy-middleware": "^3.0.2",
     "image-conversion": "^2.1.1",
     "jszip": "^3.10.1",
     "overlayscrollbars": "^2.13.0",
@@ -39,7 +38,6 @@
     "@vue/cli-plugin-vuex": "~5.0.0",
     "@vue/cli-service": "~5.0.0",
     "compression-webpack-plugin": "^11.1.0",
-    "fast-check": "^4.5.3",
     "happy-dom": "^20.5.0",
     "subset-font": "^2.9.0",
     "unplugin-auto-import": "^0.18.2",

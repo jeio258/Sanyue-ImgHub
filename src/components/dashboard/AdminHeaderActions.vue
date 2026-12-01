@@ -1,6 +1,6 @@
 <template>
     <div class="admin-header-actions">
-        <AdminToggleDark class="admin-header-control" />
+        <ThemeToggle variant="flat" size="sm" class="admin-header-control" />
         <LanguageSwitcher class="admin-header-control" />
         <el-tooltip v-if="showLinkFormat" :disabled="disableTooltip" :content="$t('dashboard.linkFormat')" placement="bottom" :show-after="1000">
             <button class="admin-header-control" type="button" :aria-label="$t('dashboard.linkFormat')" @click="$emit('link-format')">
@@ -16,12 +16,12 @@
 </template>
 
 <script>
-import AdminToggleDark from './AdminToggleDark.vue';
+import ThemeToggle from '@/components/common/ThemeToggle.vue';
 import LanguageSwitcher from '@/components/LanguageSwitcher.vue';
 
 export default {
     name: 'AdminHeaderActions',
-    components: { AdminToggleDark, LanguageSwitcher },
+    components: { ThemeToggle, LanguageSwitcher },
     props: {
         showLinkFormat: Boolean,
         disableTooltip: Boolean
@@ -39,7 +39,7 @@ export default {
 }
 
 .admin-header-control,
-.admin-header-actions :deep(#themeToggle) {
+.admin-header-actions :deep(.theme-toggle) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -79,7 +79,7 @@ export default {
 
 @media (prefers-reduced-motion: reduce) {
     .admin-header-control,
-    .admin-header-actions :deep(#themeToggle) {
+    .admin-header-actions :deep(.theme-toggle) {
         transition: none;
     }
 }

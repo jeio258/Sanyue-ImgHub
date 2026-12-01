@@ -39,7 +39,7 @@
             </span>
           </template>
         </div>
-        <ToggleDark class="theme-toggle-btn" />
+        <ThemeToggle class="theme-toggle-btn" />
         <span class="file-count">{{ $t('publicBrowse.fileCount', { count: totalCount }) }}</span>
       </div>
     </header>
@@ -312,7 +312,7 @@
 import axios from 'axios';
 import { mapGetters } from 'vuex';
 import TransformMedia from '@/components/browse/TransformMedia.vue';
-import ToggleDark from '@/components/ToggleDark.vue';
+import ThemeToggle from '@/components/common/ThemeToggle.vue';
 import { hardStopAll, installGlobalMediaGuards } from '@/utils/mediaManager';
 import { isImageFile, isVideoFile, isAudioFile } from '@/utils/mimeTypes';
 
@@ -320,7 +320,7 @@ export default {
   name: 'PublicBrowse',
   components: {
     TransformMedia,
-    ToggleDark
+    ThemeToggle
   },
   data() {
     return {

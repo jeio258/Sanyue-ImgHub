@@ -2,7 +2,7 @@
     <div class="container">
     <div class="upload-home">
         <!-- 桌面端按钮 -->
-        <ToggleDark class="toggle-dark-button desktop-only" data-entry="down" data-entry-group="upload-tools"/>
+        <ThemeToggle class="toggle-dark-button desktop-only" data-entry="down" data-entry-group="upload-tools"/>
         <el-dropdown class="more-dropdown desktop-only" data-entry="down" data-entry-group="upload-tools" trigger="click" @command="handleDesktopMenuCommand">
             <el-button class="more-button">
                 <font-awesome-icon icon="ellipsis-v" size="lg"/>
@@ -265,7 +265,7 @@
 <script>
 import UploadForm from '@/components/upload/UploadForm.vue'
 import Footer from '@/components/Footer.vue'
-import ToggleDark from '@/components/ToggleDark.vue'
+import ThemeToggle from '@/components/common/ThemeToggle.vue'
 import Logo from '@/components/Logo.vue'
 import { setLocale } from '@/locales'
 import UploadHistory from '@/components/upload/UploadHistory.vue'
@@ -481,7 +481,7 @@ export default {
     components: {
         UploadForm,
         Footer,
-        ToggleDark,
+        ThemeToggle,
         Logo,
         UploadHistory,
         UploadSettingsDialog,
@@ -905,7 +905,7 @@ export default {
 .upload-method-icon {
     outline: none;
 }
-/* 右上角工具按钮内的图标统一尺寸(与 ToggleDark 的 1.5em 对齐) */
+/* 右上角工具按钮内的图标统一尺寸(与 ThemeToggle 的 1.5em 对齐) */
 .more-button .svg-inline--fa,
 .upload-method-button .svg-inline--fa {
     font-size: 1.5em;

@@ -87,8 +87,6 @@ export default createStore({
   getters: {
     userConfig: state => state.userConfig,
     bingWallPapers: state => state.bingWallPapers,
-    adminLoggedIn: state => state.adminLoggedIn,
-    userLoggedIn: state => state.userLoggedIn,
     storeUploadMethod: state => state.uploadMethod,
     uploadCopyUrlForm: state => state.uploadCopyUrlForm,
     compressConfig: state => state.compressConfig,
@@ -184,7 +182,7 @@ export default createStore({
         const response = await axios.get('/api/userConfig');
         commit('setUserConfig', response.data);
       } catch (error) {
-        console.log(error);
+        console.error(error);
       }
     },
     async fetchBingWallPapers({ commit }) {
@@ -209,7 +207,7 @@ export default createStore({
         }));
         commit('setBingWallPapers', bingWallPapers);
       } catch (error) {
-        console.log(error);
+        console.error(error);
       }
     }
   },

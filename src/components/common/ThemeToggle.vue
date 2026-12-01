@@ -1,6 +1,13 @@
 <template>
+    <!--
+        合并自 ToggleDark.vue 与 dashboard/AdminToggleDark.vue：
+        两者模板与逻辑逐行相同，差异只有图标尺寸、mask 的 id、颜色变量与容器边框。
+        原先两份都用 id="themeToggle"，同时挂载时 getElementById 会取到错误节点，
+        这里改为实例唯一的 mask id 与 class 选择器。
+    -->
     <div
-      id="themeToggle"
+      class="theme-toggle"
+      :class="variant === 'flat' ? 'theme-toggle--flat' : 'theme-toggle--glass'"
       @click="handleToggleClick"
     >
       <transition name="icon-fade" mode="out-in">
@@ -9,8 +16,8 @@
           key="sun-moon"
           class="theme_toggle_svg"
           :class="{ 'dark': isDark }"
-          width="1.5em"
-          height="1.5em"
+          :width="svgSize"
+          :height="svgSize"
           viewBox="0 0 24 24"
           fill="none"
           stroke-width="2"
@@ -18,7 +25,7 @@
           stroke-linejoin="round"
           stroke="currentColor"
         >
-          <mask id="themeMask">
+          <mask :id="maskId">
             <rect x="0" y="0" width="100%" height="100%" fill="white"></rect>
             <circle
               class="theme_toggle_circle1"
@@ -33,7 +40,7 @@
             cx="12"
             cy="12"
             :r="isDark ? '9' : '5'"
-            mask="url(#themeMask)"
+            :mask="`url(#${maskId})`"
           ></circle>
           <g class="theme_toggle_g" stroke="currentColor" :opacity="isDark ? 0 : 1">
             <line x1="12" y1="1" x2="12" y2="3"></line>
@@ -46,78 +53,109 @@
             <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
           </g>
         </svg>
-        <font-awesome-icon 
-          v-else 
+        <font-awesome-icon
+          v-else
           key="auto-mode"
-          icon="circle-half-stroke" 
+          icon="circle-half-stroke"
           class="auto-icon"
-          style="font-size: 1.5em; color: var(--theme-toggle-color);" 
+          :style="autoIconStyle"
         />
       </transition>
     </div>
 </template>
-  
+
 <script>
+// mask id 必须全站唯一，否则同名 mask 会互相覆盖
+let instanceSeq = 0;
+
 export default {
-  name: 'ToggleDark',
+  name: 'ThemeToggle',
+  props: {
+    /** glass：带玻璃边框与底色（页面上）；flat：无边框（管理端 header） */
+    variant: {
+      type: String,
+      default: 'glass',
+      validator: value => ['glass', 'flat'].includes(value),
+    },
+    /** 图标尺寸档位，对应原两份实现的 1.5em / 1.3em */
+    size: {
+      type: String,
+      default: 'md',
+      validator: value => ['md', 'sm'].includes(value),
+    },
+  },
   data() {
+    instanceSeq += 1;
     return {
+      maskId: `themeMask${instanceSeq}`,
       isDark: this.$store.getters.useDarkMode,
       isAuto: !this.$store.getters.cusDarkMode,
     };
+  },
+  computed: {
+    svgSize() {
+      return this.size === 'sm' ? '1.3em' : '1.5em';
+    },
+    autoIconStyle() {
+      const color = this.variant === 'flat' ? 'var(--admin-theme-toggle-color)' : 'var(--theme-toggle-color)';
+      return `font-size: ${this.svgSize}; color: ${color};`;
+    },
   },
   methods: {
     handleToggleClick() {
       // 三种状态循环：亮色 -> 暗色 -> 跟随系统 -> 亮色
       if (this.isAuto) {
-        // 当前是自动模式，切换到亮色
         this.isDark = false;
         this.isAuto = false;
         this.$store.commit('setCusDarkMode', true);
         this.$store.commit('setUseDarkMode', false);
       } else if (!this.isDark) {
-        // 当前是亮色，切换到暗色
         this.isDark = true;
         this.$store.commit('setCusDarkMode', true);
         this.$store.commit('setUseDarkMode', true);
       } else {
-        // 当前是暗色，切换到跟随系统
         this.isAuto = true;
         this.$store.commit('setCusDarkMode', false);
       }
-    }
-  }
+    },
+  },
 };
 </script>
 
 <style scoped>
-#themeToggle {
-  border: 1px solid var(--glass-border);
-  box-sizing: border-box;
+.theme-toggle {
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
+  box-sizing: border-box;
+  transition: background-color 0.25s ease, border-color 0.25s ease, transform 0.25s ease;
+}
+
+/* 页面上：玻璃质感 */
+.theme-toggle--glass {
+  border: 1px solid var(--glass-border);
   width: 2.5rem;
   height: 2.5rem;
   border-radius: 12px;
   background-color: var(--glass-bg);
   box-shadow: none;
-  transition: background-color 0.25s ease, border-color 0.25s ease, transform 0.25s ease;
-}
-#themeToggle:hover {
-  border-color: var(--glass-border-hover);
-}
-
-#themeToggle {
   backdrop-filter: blur(20px) saturate(1.4);
   -webkit-backdrop-filter: blur(20px) saturate(1.4);
 }
+.theme-toggle--glass:hover {
+  border-color: var(--glass-border-hover);
+}
 @media (max-width: 768px) {
-  #themeToggle {
+  .theme-toggle--glass {
     width: 2rem;
     height: 2rem;
   }
+}
+
+/* 管理端 header：无边框，尺寸由外部布局决定 */
+.theme-toggle--flat {
+  border: 0;
 }
 
 .theme_toggle_circle1 {
@@ -131,7 +169,6 @@ export default {
 
 .theme_toggle_svg {
   transition: transform 0.5s cubic-bezier(0.68, -0.55, 0.27, 1.55);
-  /* transform: rotate(90deg); */
   color: var(--theme-toggle-color);
 }
 .dark.theme_toggle_svg {
