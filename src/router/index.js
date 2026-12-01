@@ -25,8 +25,10 @@ function checkSession(authType) {
   if (cached?.promise) return cached.promise
 
   // 首屏内联脚本已提前发起同一请求时直接复用，省掉一次重复往返。
-  // sessionCheck 返回 admin/user 两种要求，故 admin 与 user 共用同一次请求。
-  const early = window.__siteEntryBootstrap?.sessionReady
+  // 只能复用一次：该 promise 是页面加载那一刻的快照（登录前通常 valid:false），
+  // 若长期保留，登录后守卫会一直读到旧结果，导致登录成功却进不去后台。
+  const early = window.__siteEntryBootstrap?.sessionReady;
+  if (early) window.__siteEntryBootstrap.sessionReady = null
   const promise = (early || axios.get('/api/auth/sessionCheck', { withCredentials: true }).then(res => res.data))
     .then(raw => {
     const data = raw || {}
