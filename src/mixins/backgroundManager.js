@@ -285,8 +285,8 @@ export default {
       // 根据当前深色模式状态选择背景图
       const isDark = this.useDarkMode
       const defaultImage = isDark 
-        ? require('@/assets/background.jpg') 
-        : require('@/assets/background-light.jpg')
+        ? require('@/assets/background.webp') 
+        : require('@/assets/background-light.webp')
       
       this.loadBackgroundImage(bg1, defaultImage, containerSelector)
     },
@@ -556,8 +556,8 @@ export default {
       // 获取新主题对应的背景图
       const isDark = this.useDarkMode
       const newThemeImage = isDark 
-        ? require('@/assets/background.jpg') 
-        : require('@/assets/background-light.jpg')
+        ? require('@/assets/background.webp') 
+        : require('@/assets/background-light.webp')
 
       // 预加载新背景图
       const preloadImg = new Image()
