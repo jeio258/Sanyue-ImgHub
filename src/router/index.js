@@ -25,8 +25,10 @@ function checkSession(authType) {
   if (cached?.promise) return cached.promise
 
   // 首屏内联脚本已提前发起同一请求时直接复用，省掉一次重复往返。
-  // sessionCheck 返回 admin/user 两种要求，故 admin 与 user 共用同一次请求。
-  const early = window.__siteEntryBootstrap?.sessionReady
+  // 只能复用一次：该 promise 是页面加载那一刻的快照（登录前通常 valid:false），
+  // 若长期保留，登录后守卫会一直读到旧结果，导致登录成功却进不去后台。
+  const early = window.__siteEntryBootstrap?.sessionReady;
+  if (early) window.__siteEntryBootstrap.sessionReady = null
   const promise = (early || axios.get('/api/auth/sessionCheck', { withCredentials: true }).then(res => res.data))
     .then(raw => {
     const data = raw || {}
@@ -46,6 +48,14 @@ function checkSession(authType) {
 // 按当前地址判断需要哪种会话；判断不出时预取 user，管理域守卫会各自补一次 admin 检查。
 const ADMIN_ROUTE_PATHS = ['/dashboard', '/customerConfig', '/systemConfig']
 
+/**
+ * 主动作废某个域的会话缓存。
+ * 登录成功后调用：避免守卫命中登录前的 valid:false 结果，也避免依赖 30 秒过期。
+ */
+export function invalidateSession(authType) {
+  sessionCache.delete(authType)
+}
+
 export function prefetchSession() {
   const path = window.location.pathname
   const authType = ADMIN_ROUTE_PATHS.some(prefix => path === prefix || path.startsWith(`${prefix}/`))
@@ -58,6 +68,18 @@ export function prefetchSession() {
 // 503/5xx 表示服务端故障而不是未登录，不能清登录态。
 function isServiceUnavailable(error) {
   return (error?.response?.status || 0) >= 500
+}
+
+// 网络层失败（超时、断线、请求被中止）拿不到 response，不能作为「未登录」的证据。
+function isNetworkFailure(error) {
+  return !error?.response
+}
+
+// 会话探测因网络故障失败时只跳转、不清登录态：
+// 刚登录成功时会话必然有效，此时清状态会把用户踢回登录页且只能靠刷新恢复。
+function redirectWithoutClearingStatus(to, targetName, next) {
+  if (to?.name === targetName) return next()
+  return next({ name: targetName })
 }
 
 // 缺少服务不可用文案时按当前语言回退，避免直接展示 i18n key。
@@ -114,6 +136,10 @@ const adminAuthGuard = (to, from, next) => {
       showServiceUnavailable()
       return next()
     }
+    if (isNetworkFailure(error)) {
+      showServiceUnavailable()
+      return redirectWithoutClearingStatus(to, 'adminLogin', next)
+    }
     denyAdminAccess(to, wasLoggedIn, next)
   })
 }
@@ -142,6 +168,10 @@ const userAuthGuard = (to, from, next) => {
     if (isServiceUnavailable(error)) {
       showServiceUnavailable()
       return next()
+    }
+    if (isNetworkFailure(error)) {
+      showServiceUnavailable()
+      return redirectWithoutClearingStatus(to, 'login', next)
     }
     denyUserAccess(to, wasLoggedIn, next)
   })

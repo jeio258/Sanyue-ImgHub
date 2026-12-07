@@ -12,6 +12,7 @@
 
 <script>
 import BaseLogin from '@/components/BaseLogin.vue';
+import { invalidateSession } from '@/router';
 import axios from '@/utils/axios'
 
 export default {
@@ -54,9 +55,9 @@ export default {
         },
         async handleLogin(formData) {
             const { username, password } = formData;
-            
+
             this.isLoading = true;
-            
+
             // Min delay promise
             const minDelayPromise = new Promise(resolve => setTimeout(resolve, 1000));
             // Request promise handling its own error to return it
@@ -69,26 +70,35 @@ export default {
 
             try {
                 const [result] = await Promise.all([loginPromise, minDelayPromise]);
-                
-                if (result.response && result.response.status === 200) {
-                    // 认证成功，标记已登录状态（不再存储密码）
-                    // 会话 Token 已通过 HttpOnly Cookie 由后端设置
-                    this.$store.commit('setAdminLoggedIn', true);
-                    this.$router.push('/dashboard');
-                } else {
+
+                if (!result.response || result.response.status !== 200) {
                     const error = result.error || new Error('Unknown error');
-                    this.isLoading = false;
-                    if (error.response && error.response.status === 401) {
-                        this.$message.error(this.$t('login.adminFailed'));
-                    } else {
-                        this.$message.error(this.$t('login.serverError'));
-                    }
+                    const unauthorized = error.response && error.response.status === 401;
+                    this.$message.error(this.$t(unauthorized ? 'login.adminFailed' : 'login.serverError'));
+                    return;
                 }
+
+                // 认证成功：会话 Cookie 已由后端设置，标记登录态后主动确认会话再进入后台
+                this.$store.commit('setAdminLoggedIn', true);
+                await this.enterDashboard();
             } catch (error) {
                 // Should not reach here due to inner catch, but just in case
-                this.isLoading = false;
                 this.$message.error(this.$t('login.systemError'));
+            } finally {
+                // 导航被守卫拒绝时组件不会卸载，必须复位，否则按钮会永久转圈且无法重试
+                this.isLoading = false;
             }
+        },
+
+        // 登录成功后主动确认会话。首轮探测因网络抖动失败时重试一次，
+        // 仍不成功则明确提示并把重试交给用户，而不是静默停在转圈状态。
+        async enterDashboard() {
+            for (let attempt = 0; attempt < 2; attempt += 1) {
+                invalidateSession('admin');
+                await this.$router.push('/dashboard').catch(() => {});
+                if (this.$route.name === 'dashboard') return;
+            }
+            this.$message.error(this.$t('login.sessionNotReady'));
         }
     }
 }

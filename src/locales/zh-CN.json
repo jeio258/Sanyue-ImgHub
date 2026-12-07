@@ -40,7 +40,8 @@
     "serverError": "服务器错误",
     "systemError": "系统错误",
     "authRequired": "请先认证！",
-    "authFailed": "认证失败！"
+    "authFailed": "认证失败！",
+    "sessionNotReady": "登录成功，但会话未就绪，请重试"
   },
   "upload": {
     "folderPlaceholder": "上传目录",

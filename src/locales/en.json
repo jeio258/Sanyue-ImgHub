@@ -40,7 +40,8 @@
     "serverError": "Server error",
     "systemError": "System error",
     "authRequired": "Please authenticate first!",
-    "authFailed": "Authentication failed!"
+    "authFailed": "Authentication failed!",
+    "sessionNotReady": "Login succeeded but the session is not ready. Please try again"
   },
   "upload": {
     "folderPlaceholder": "Upload directory",
