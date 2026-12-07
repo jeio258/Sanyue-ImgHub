@@ -451,6 +451,7 @@
 </template>
 
 <script>
+import { useWindowSize } from '@vueuse/core';
 import { copyText } from '@/utils/clipboard'
 import fetchWithAuth from '@/utils/fetchWithAuth';
 import FloatingSaveButton from '@/components/FloatingSaveButton.vue';
@@ -458,6 +459,11 @@ import { computeExpiresAt, getTokenStatus } from '@/utils/tokenExpiration';
 import unsavedSettings from '@/mixins/unsavedSettings';
 
 export default {
+    setup() {
+        // 断点判定必须是响应式的：drawer/dialog 宽度要随窗口缩放重新计算
+        const { width } = useWindowSize();
+        return { screenWidth: width };
+    },
 mixins: [unsavedSettings],
 components: {
     FloatingSaveButton
@@ -548,7 +554,7 @@ computed: {
         };
     },
     dialogWidth() {
-        return window.innerWidth > 768 ? '50%' : '90%';
+        return this.screenWidth > 768 ? '50%' : '90%';
     },
     userPassRules() {
         return {

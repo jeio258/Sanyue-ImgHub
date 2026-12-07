@@ -495,6 +495,7 @@
 </template>
 
 <script>
+import { useWindowSize } from '@vueuse/core';
 import { DAY_MS, formatDateInput, padDatePart } from '@/utils/date'
 import fetchWithAuth from '@/utils/fetchWithAuth'
 import { fileManager } from '@/utils/fileManager'
@@ -518,6 +519,11 @@ function getDefaultTrendDateRange() {
 }
 
 export default {
+    setup() {
+        // 断点判定必须是响应式的：drawer/dialog 宽度要随窗口缩放重新计算
+        const { width } = useWindowSize();
+        return { screenWidth: width };
+    },
   name: 'SysCogStatus',
   components: {
     Doughnut,
@@ -711,7 +717,7 @@ export default {
     },
     // 日期选择弹窗宽度保持与项目内其他弹窗一致
     trendDateDialogWidth() {
-      return window.innerWidth > 768 ? '420px' : '90%'
+      return this.screenWidth > 768 ? '420px' : '90%'
     },
     // 上传趋势折线图数据
     uploadTrendChartData() {

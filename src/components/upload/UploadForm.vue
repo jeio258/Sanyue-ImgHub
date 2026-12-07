@@ -429,10 +429,10 @@ computed: {
     },
     urlSize() {
         // 移动端为small
-        return window.innerWidth < 768 ? 'small' : 'default'
+        return window.innerWidth <= 768 ? 'small' : 'default'
     },
     disableTooltip() {
-        return window.innerWidth < 768
+        return window.innerWidth <= 768
     },
     pasteShortcut() {
         const platform = navigator.userAgentData?.platform || navigator.platform || ''
@@ -446,7 +446,7 @@ computed: {
         if (this.fileList.length) {
             return 'small'
         } else {
-            return window.innerWidth < 768 ? 'small' : 'medium'
+            return window.innerWidth <= 768 ? 'small' : 'medium'
         }
     }
 },

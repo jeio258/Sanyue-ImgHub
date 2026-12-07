@@ -416,7 +416,7 @@ export default {
             return window.innerWidth > 768 ? '50%' : '90%'
         },
         disableTooltip() {
-            return window.innerWidth < 768
+            return window.innerWidth <= 768
         },
         urlPrefix() {
             // 全局自定义链接前缀

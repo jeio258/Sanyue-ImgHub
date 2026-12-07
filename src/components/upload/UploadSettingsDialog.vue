@@ -184,6 +184,7 @@
 </template>
 
 <script>
+import { useWindowSize } from '@vueuse/core';
 import ChannelIcon from '@/components/icons/ChannelIcon.vue';
 import { formatExpireOption, resolveUploadExpire } from '@/utils/fileExpiry';
 
@@ -197,6 +198,11 @@ const CHANNEL_OPTIONS = [
 ]
 
 export default {
+    setup() {
+        // 断点判定必须是响应式的：drawer/dialog 宽度要随窗口缩放重新计算
+        const { width } = useWindowSize();
+        return { screenWidth: width };
+    },
     name: 'UploadSettingsDialog',
     components: {
         ChannelIcon
@@ -295,7 +301,7 @@ export default {
             return CHANNEL_OPTIONS.filter(channel => this.hasConfiguredChannels(channel.value))
         },
         dialogWidth() {
-            return window.innerWidth > 768 ? '50%' : '90%'
+            return this.screenWidth > 768 ? '50%' : '90%'
         }
     }
 }

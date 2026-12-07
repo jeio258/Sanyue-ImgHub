@@ -84,12 +84,18 @@
 </template>
 
 <script>
+import { useWindowSize } from '@vueuse/core';
 import { formatBytes } from '@/utils/format'
 import { copyText } from '@/utils/clipboard'
 import { Link, Delete, CircleCheck } from '@element-plus/icons-vue'
 import { getFileMimeType, isImageFile, isVideoFile, normalizeMimeType } from '@/utils/mimeTypes'
 
 export default {
+    setup() {
+        // 断点判定必须是响应式的：drawer/dialog 宽度要随窗口缩放重新计算
+        const { width } = useWindowSize();
+        return { screenWidth: width };
+    },
     name: 'UploadFileItem',
     components: { Link, Delete, CircleCheck },
     props: {
@@ -126,7 +132,7 @@ export default {
             })
         },
         urlSize() {
-            return window.innerWidth < 768 ? 'small' : 'default'
+            return this.screenWidth <= 768 ? 'small' : 'default'
         }
     },
     methods: {

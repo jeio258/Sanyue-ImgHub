@@ -725,7 +725,7 @@ computed: {
         return window.innerWidth > 768 ? 2 : 1;
     },
     disableTooltip() {
-        return window.innerWidth < 768;
+        return window.innerWidth <= 768;
     },
     selectPage() {
         // 如果当前页所有文件都被选中，则返回 true，否则返回 false
@@ -755,7 +755,7 @@ computed: {
         return selectedCount > 0 && selectedCount < this.paginatedTableData.length;
     },
     pagerCount() {
-        return window.innerWidth < 768 ? 5 : 7;
+        return window.innerWidth <= 768 ? 5 : 7;
     }
 },
 watch: {
@@ -1710,7 +1710,7 @@ methods: {
         }
     },
     isMobileViewport() {
-        return window.innerWidth < 768;
+        return window.innerWidth <= 768;
     },
     updateResponsivePageSize() {
         const nextPageSize = this.isMobileViewport() ? 16 : 15;
