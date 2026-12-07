@@ -47,7 +47,10 @@ instance.interceptors.response.use(
     if (error.response?.status === 401) {
       const isSessionProbe = String(error.config?.url || '').includes('/api/auth/sessionCheck');
       getUnauthorizedHandler()
-        .then(handleUnauthorized => handleUnauthorized({ skipRedirect: isSessionProbe }))
+        .then(handleUnauthorized => handleUnauthorized({
+          skipRedirect: isSessionProbe,
+          url: error.config?.url || '',
+        }))
         .catch(() => {
           // 处理器加载失败不影响原始错误继续抛出
         });

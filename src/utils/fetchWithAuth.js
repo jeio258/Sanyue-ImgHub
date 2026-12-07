@@ -12,11 +12,26 @@ function isAdminDomainRoute(route) {
     return ADMIN_ROUTE_NAMES.has(route.name) || route.path === '/admin' || route.path?.startsWith('/admin/');
 }
 
-// 统一的 401 处理：清会话状态（axios 与 fetch 共用），并按当前路由跳转对应登录页。
-export function handleUnauthorized({ skipRedirect = false } = {}) {
+// 依据请求地址判断归属域：/api/manage/* 只由管理端调用。
+// 这比只看当前路由可靠：用户端页面上的异步请求可能在路由切换途中返回 401，
+// 此时若拿不到路由就按管理域处理，会误清管理端登录态。
+function isAdminDomainUrl(url) {
+    return typeof url === 'string' && url.includes('/api/manage/');
+}
+
+function resolveAuthDomain(url, current) {
+    if (isAdminDomainUrl(url)) return true;
+    if (url) return false;
+    if (current) return isAdminDomainRoute(current);
+    return true;
+}
+
+// 统一的 401 处理：清会话状态（axios 与 fetch 共用），并按域跳转对应登录页。
+export function handleUnauthorized({ skipRedirect = false, url = '' } = {}) {
     const current = router.currentRoute?.value || null;
-    // 拿不到当前路由时按管理域处理，与原有“统一跳 /adminLogin”的行为保持一致。
-    const adminDomain = current ? isAdminDomainRoute(current) : true;
+    // 优先级：请求地址 → 当前路由 → 兜底管理域（保持原有行为）
+    // 注意：有地址但不是管理接口时，必须判为用户域，不能继续走兜底。
+    const adminDomain = resolveAuthDomain(url, current);
 
     // 并发 401 只处理第一次：清状态与跳转都放在重入检查之后，避免同一轮里重复 commit。
     if (skipRedirect || isRedirecting) return;
@@ -75,8 +90,8 @@ export default async function fetchWithAuth(url, options = {}) {
     const response = await fetch(url, fetchOptions);
 
     if (response.status === 401) {
-        // 与 axios 拦截器走同一套清理/跳转逻辑，按当前路由决定登录页。
-        handleUnauthorized();
+        // 与 axios 拦截器走同一套清理/跳转逻辑；带上请求地址供判断归属域。
+        handleUnauthorized({ url });
     }
 
     return response;

@@ -42,6 +42,26 @@ describe('authenticated requests', () => {
         expect(push).toHaveBeenCalledTimes(2);
     });
 
+    it('clears only the user session when a user-domain request returns 401', async () => {
+        // 用户端请求在路由不可用时也常见（异步请求在导航途中返回）。
+        // 此时不能因为拿不到路由就按管理域处理，否则会误清管理端登录态。
+        // 前面的用例可能留下进行中的跳转锁，先让它完成。
+        await new Promise(resolve => setTimeout(resolve, 0));
+        vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response(null, { status: 401 })));
+        push.mockResolvedValue(undefined);
+
+        await fetchWithAuth('/upload');
+        expect(commit).toHaveBeenCalledExactlyOnceWith('setUserLoggedIn', false);
+        expect(push).toHaveBeenCalledWith('/login');
+
+        commit.mockReset();
+        push.mockReset();
+        push.mockResolvedValue(undefined);
+
+        await fetchWithAuth('/api/channels');
+        expect(commit).toHaveBeenCalledExactlyOnceWith('setUserLoggedIn', false);
+    });
+
     it('returns forbidden responses without clearing login state', async () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 403 })));
         expect((await fetchWithAuth('/api/manage/list')).status).toBe(403);
