@@ -381,7 +381,7 @@ export default {
   computed: {
     ...mapGetters(['userConfig']),
     siteName() {
-      return this.userConfig?.siteTitle || 'Sanyue ImgHub';
+      return this.userConfig?.siteTitle || '临渊羡鱼';
     },
     rootDirName() {
       return this.rootDir.split('/').filter(Boolean).pop() || this.$t('publicBrowse.rootDirectory');

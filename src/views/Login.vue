@@ -66,7 +66,6 @@ export default {
             
             this.isLoading = true;
             
-            const minDelayPromise = new Promise(resolve => setTimeout(resolve, 500));
             const loginPromise = axios.post('/api/auth/login', {
                 authCode: password
             }, {
@@ -74,7 +73,8 @@ export default {
             }).then(res => ({ res })).catch(err => ({ err }));
 
             try {
-                const [result] = await Promise.all([loginPromise, minDelayPromise]);
+                // 请求本身的往返已经提供了足够的 loading 时长，不再额外 sleep
+                const result = await loginPromise;
 
                 if (!result.res || result.res.status !== 200) {
                     const error = result.err || new Error('Unknown error');

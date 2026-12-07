@@ -409,7 +409,7 @@ export default {
             return this.configuredOwnerName || 'Sanyue'
         },
         headerTitle() {
-            return this.configuredOwnerName || 'Sanyue ImgHub'
+            return this.configuredOwnerName || '临渊羡鱼'
         },
         dialogWidth() {
             return window.innerWidth > 768 ? '50%' : '90%'

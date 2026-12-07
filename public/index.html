@@ -39,7 +39,16 @@
   <meta name="description" content="Sanyue ImgHub - A modern file hosting platform">
   <meta name="keywords" content="Sanyue, ImgHub, file hosting, image hosting, cloud storage">
   <meta name="author" content="SanyueQi">
-  <title>Sanyue ImgHub</title>
+  <title>临渊羡鱼</title>
+  <script>
+    // title 元素解析完后再用缓存的站点名覆盖，避免先闪默认名；
+    // 必须放在 title 之后，放在 head 开头会被随后的 title 元素覆盖回去。
+    try {
+      const cachedConfig = JSON.parse(localStorage.getItem('vuex') || '{}')?.userConfig;
+      const cachedTitle = cachedConfig?.siteTitle || cachedConfig?.ownerName;
+      if (cachedTitle) document.title = cachedTitle;
+    } catch {}
+  </script>
   <link rel="stylesheet" href="<%= require('../src/entry/entry-loader.css') %>">
   <% for (const css of htmlWebpackPlugin.files.css) { %>
     <link rel="stylesheet" href="<%= css %>">
