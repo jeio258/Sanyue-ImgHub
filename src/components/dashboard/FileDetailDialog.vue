@@ -188,6 +188,8 @@
 </template>
 
 <script>
+import { formatBytes } from '@/utils/format'
+import { copyText } from '@/utils/clipboard'
 import { useExpiryClock } from '@/utils/dashboard/useExpiryClock';
 import { ElMessage } from 'element-plus';
 import { ref } from 'vue';
@@ -425,21 +427,11 @@ export default {
             return this.$t('fileDetail.orientationSquare');
         },
         fileSizeDisplay() {
-            const sizeBytes = this.file?.metadata?.FileSizeBytes;
-            const sizeMB = this.file?.metadata?.FileSize;
+            const { FileSizeBytes: sizeBytes, FileSize: sizeMB } = this.file?.metadata || {};
             if (sizeBytes) {
-                // 根据大小选择合适的单位
-                if (sizeBytes < 1024) {
-                    return `${sizeBytes} B`;
-                } else if (sizeBytes < 1024 * 1024) {
-                    return `${(sizeBytes / 1024).toFixed(2)} KB`;
-                } else {
-                    return `${(sizeBytes / 1024 / 1024).toFixed(2)} MB`;
-                }
-            } else if (sizeMB) {
-                return `${sizeMB} MB`;
+                return formatBytes(sizeBytes, { digits: 2, fallback: this.$t('fileDetail.unknown') });
             }
-            return this.$t('fileDetail.unknown');
+            return sizeMB ? `${sizeMB} MB` : this.$t('fileDetail.unknown');
         }
     },
     beforeUnmount() {
@@ -503,8 +495,9 @@ export default {
         handleUrlClick(e) {
             const input = e.target;
             input.select();
-            navigator.clipboard.writeText(input.value).then(() => {
-                ElMessage.success(this.$t('fileDetail.linkCopied'));
+            copyText(input.value).then(ok => {
+                ok ? ElMessage.success(this.$t('fileDetail.linkCopied'))
+                   : ElMessage.error(this.$t('fileDetail.linkCopyFailed'));
             });
         },
         openImageLink() {

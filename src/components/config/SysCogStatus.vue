@@ -495,6 +495,7 @@
 </template>
 
 <script>
+import { DAY_MS, formatDateInput, padDatePart } from '@/utils/date'
 import fetchWithAuth from '@/utils/fetchWithAuth'
 import { fileManager } from '@/utils/fileManager'
 import packageInfo from '../../../package.json'
@@ -508,15 +509,6 @@ import { isImageFile, isVideoFile } from '@/utils/mimeTypes'
 
 ChartJS.register(ArcElement, Tooltip, Legend, CategoryScale, LinearScale, PointElement, LineElement, Filler)
 
-const DAY_MS = 24 * 60 * 60 * 1000
-
-function padDatePart(value) {
-  return String(value).padStart(2, '0')
-}
-
-function formatDateInput(date) {
-  return `${date.getFullYear()}-${padDatePart(date.getMonth() + 1)}-${padDatePart(date.getDate())}`
-}
 
 function getDefaultTrendDateRange() {
   const endDate = new Date()

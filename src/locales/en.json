@@ -181,6 +181,7 @@
     "s3Link": "S3 Link"
   },
   "dashboard": {
+    "copyFileLinkFailed": "Failed to copy the link, please copy manually",
     "searchPlaceholder": "Search: #tag -#exclude",
     "searchResultDisplay": "Search result display",
     "searchResultFolders": "Show folders",
@@ -285,6 +286,7 @@
     "fileUpload": "File Upload"
   },
   "fileDetail": {
+    "linkCopyFailed": "Failed to copy the link",
     "expandActions": "Show more actions (click to keep expanded)",
     "collapseActions": "Collapse more actions",
     "title": "File Details",
@@ -840,6 +842,7 @@
     "syncError": "Error syncing data, please check network connection"
   },
   "publicBrowse": {
+    "copyFailed": "Copy failed",
     "searchPlaceholder": "Search file name or #page",
     "fileCount": "{count} files",
     "loading": "Loading...",

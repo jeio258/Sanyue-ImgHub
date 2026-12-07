@@ -183,6 +183,7 @@
     "s3Link": "S3链接"
   },
   "dashboard": {
+    "copyFileLinkFailed": "复制链接失败，请手动复制",
     "searchPlaceholder": "搜索：#标签 -#排除标签",
     "searchResultDisplay": "搜索结果展示",
     "searchResultFolders": "展示文件夹",
@@ -288,6 +289,7 @@
     "fileUpload": "文件上传"
   },
   "fileDetail": {
+    "linkCopyFailed": "复制链接失败",
     "expandActions": "展开更多操作（点击保持展开）",
     "collapseActions": "收起更多操作",
     "title": "文件详情",
@@ -847,6 +849,7 @@
     "syncError": "同步数据时出错，请检查网络连接"
   },
   "publicBrowse": {
+    "copyFailed": "复制失败",
     "searchPlaceholder": "搜索文件名 或 #页码",
     "fileCount": "{count} 个文件",
     "loading": "加载中...",

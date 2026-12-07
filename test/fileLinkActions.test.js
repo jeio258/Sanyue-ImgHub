@@ -18,8 +18,7 @@ function context() {
         paginatedTableData: files, selectedFiles: [],
         $t: key => key,
         $message: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
-        $loading: vi.fn(() => ({ close: vi.fn() })),
-        copyToClipboardFallback: vi.fn()
+        $loading: vi.fn(() => ({ close: vi.fn() }))
     };
     vm.generateFileLink = Dashboard.methods.generateFileLink.bind(vm);
     return vm;
@@ -70,11 +69,17 @@ describe('file management copy actions', () => {
         expect(vm.$message.error).not.toHaveBeenCalled();
     });
 
-    it('keeps the clipboard fallback consistent when clipboard access is unavailable', async () => {
+    it('falls back to execCommand when the clipboard API is unavailable', async () => {
         const vm = context();
         vi.stubGlobal('navigator', {});
+        const execCommand = vi.fn(() => true);
+        document.execCommand = execCommand;
+
         vm.selectedFiles = files;
         await Dashboard.methods.handleBatchCopy.call(vm);
-        expect(vm.copyToClipboardFallback).toHaveBeenCalledWith(expected.join('\n'));
+
+        // 降级路径必须真正写入剪贴板，而不是静默失败
+        expect(execCommand).toHaveBeenCalledWith('copy');
+        expect(vm.$message.success).toHaveBeenCalled();
     });
 });

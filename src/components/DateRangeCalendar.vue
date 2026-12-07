@@ -58,15 +58,7 @@
 </template>
 
 <script>
-const DAY_MS = 24 * 60 * 60 * 1000
-
-function padDatePart(value) {
-  return String(value).padStart(2, '0')
-}
-
-function formatDateKey(date) {
-  return `${date.getFullYear()}-${padDatePart(date.getMonth() + 1)}-${padDatePart(date.getDate())}`
-}
+import { DAY_MS, formatDateKey, padDatePart } from '@/utils/date'
 
 function parseDateKey(value) {
   if (typeof value !== 'string') return null

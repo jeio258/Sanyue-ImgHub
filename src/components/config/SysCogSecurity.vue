@@ -451,6 +451,7 @@
 </template>
 
 <script>
+import { copyText } from '@/utils/clipboard'
 import fetchWithAuth from '@/utils/fetchWithAuth';
 import FloatingSaveButton from '@/components/FloatingSaveButton.vue';
 import { computeExpiresAt, getTokenStatus } from '@/utils/tokenExpiration';
@@ -905,12 +906,9 @@ methods: {
     },
     
     async copyToken() {
-        try {
-            await navigator.clipboard.writeText(this.createdToken.token);
-            this.$message.success(this.$t('sysSecurity.tokenCopied'));
-        } catch (error) {
-            this.$message.error(this.$t('sysSecurity.copyFailed'));
-        }
+        const ok = await copyText(this.createdToken.token);
+        ok ? this.$message.success(this.$t('sysSecurity.tokenCopied'))
+           : this.$message.error(this.$t('sysSecurity.copyFailed'));
     },
     
     onCreateNeverExpireChange(val) {

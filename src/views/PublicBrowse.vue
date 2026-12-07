@@ -309,6 +309,7 @@
 </template>
 
 <script>
+import { copyText } from '@/utils/clipboard'
 import axios from 'axios';
 import { mapGetters } from 'vuex';
 import TransformMedia from '@/components/browse/TransformMedia.vue';
@@ -940,16 +941,8 @@ export default {
 
     copyLink(name) {
       const url = this.getFileUrl(name);
-      navigator.clipboard?.writeText(url).then(() => {
-        this.showToast(this.$t('publicBrowse.copied'));
-      }).catch(() => {
-        const input = document.createElement('input');
-        input.value = url;
-        document.body.appendChild(input);
-        input.select();
-        document.execCommand('copy');
-        document.body.removeChild(input);
-        this.showToast(this.$t('publicBrowse.copied'));
+      copyText(url).then(ok => {
+        this.showToast(this.$t(ok ? 'publicBrowse.copied' : 'publicBrowse.copyFailed'));
       });
     },
 

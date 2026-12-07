@@ -110,6 +110,7 @@
 </template>
 
 <script>
+import { copyText } from '@/utils/clipboard'
 import { clearHistory as clearStoredHistory, readHistory, removeHistory } from '@/utils/uploadHistory';
 import { formatClock } from '@/utils/date';
 import { isImageFile, isVideoFile } from '@/utils/mimeTypes'
@@ -258,10 +259,9 @@ export default {
             return formatClock(timestamp)
         },
         copyLink(url) {
-            navigator.clipboard.writeText(url).then(() => {
-                this.$message.success(this.$t('uploadHistory.linkCopied'))
-            }).catch(() => {
-                this.$message.error(this.$t('uploadHistory.copyFailed'))
+            copyText(url).then(ok => {
+                ok ? this.$message.success(this.$t('uploadHistory.linkCopied'))
+                   : this.$message.error(this.$t('uploadHistory.copyFailed'))
             })
         },
         openLink(url) {

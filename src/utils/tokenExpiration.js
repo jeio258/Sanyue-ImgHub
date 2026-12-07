@@ -3,6 +3,8 @@
  * 提供 Token 有效期计算、状态判定和向后兼容默认值填充功能
  */
 
+import { formatClock } from './date';
+
 /**
  * 时间单位到毫秒的映射（月和年需要特殊处理）
  */
@@ -53,13 +55,7 @@ export function computeExpiresAt(baseTime, value, unit) {
  */
 function formatExpiresTime(isoString) {
   const date = new Date(isoString);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  const hours = String(date.getHours()).padStart(2, '0');
-  const minutes = String(date.getMinutes()).padStart(2, '0');
-  const seconds = String(date.getSeconds()).padStart(2, '0');
-  return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
+  return formatClock(date);
 }
 
 /**

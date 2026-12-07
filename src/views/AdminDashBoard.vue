@@ -500,6 +500,7 @@
 </template>
 
 <script>
+import { copyText } from '@/utils/clipboard'
 import { requestElementFullscreen } from '@/utils/fullscreen';
 import { mapGetters } from 'vuex';
 import AdminHeader from '@/components/dashboard/AdminHeader.vue';
@@ -906,18 +907,6 @@ methods: {
         }
     },
     // 格式化文件大小
-    formatFileSize(bytes) {
-        if (!bytes || bytes === 0) return '-';
-        bytes = Number(bytes);
-        if (isNaN(bytes)) return '-';
-        const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-        let i = 0;
-        while (bytes >= 1024 && i < units.length - 1) {
-            bytes /= 1024;
-            i++;
-        }
-        return bytes.toFixed(i > 0 ? 1 : 0) + ' ' + units[i];
-    },
     handleSearchIconPointerDown(event) {
         this.cancelSearchIconPress();
         this.searchIconLongPressed = false;
@@ -1091,13 +1080,12 @@ methods: {
     },
     handleUrlClick(event) {
         // 复制到剪贴板
-        navigator.clipboard.writeText(event.target.value)
-            .then(() => {
-                this.$message({
-                    type: 'success',
-                    message: this.$t('dashboard.copySuccess')
-                });
-            })
+        copyText(event.target.value).then(ok => {
+            this.$message({
+                type: ok ? 'success' : 'error',
+                message: this.$t(ok ? 'dashboard.copySuccess' : 'dashboard.copyFileLinkFailed')
+            });
+        })
             .catch(() => {
                 this.$message({
                     type: 'error',
@@ -1291,12 +1279,11 @@ methods: {
             }
             
             // 复制到剪贴板
-            const text = links.join('\n');
-            if (navigator.clipboard) {
-                await navigator.clipboard.writeText(text);
+            const ok = await copyText(links.join('\n'));
+            if (ok) {
                 this.$message.success(this.$t('dashboard.batchCopySuccess', { count: links.length }));
             } else {
-                this.copyToClipboardFallback(text);
+                this.$message.error(this.$t('dashboard.batchCopyFailed'));
             }
         } catch (error) {
             if (loading) loading.close();
@@ -1304,26 +1291,16 @@ methods: {
             this.$message.error(this.$t('dashboard.batchCopyFailed'));
         }
     },
-    copyToClipboardFallback(text) {
-        const textarea = document.createElement('textarea');
-        document.body.appendChild(textarea);
-        textarea.style.position = 'fixed';
-        textarea.style.clip = 'rect(0 0 0 0)';
-        textarea.style.top = '10px';
-        textarea.value = text;
-        textarea.select();
-        document.execCommand('copy');
-        document.body.removeChild(textarea);
-        this.$message.success(this.$t('dashboard.batchCopyLinksSuccess'));
-    },
     handleCopy(index, key) {
         const text = this.generateFileLink(key, this.paginatedTableData[index]?.metadata);
         if (!text) {
             this.$message.warning(this.$t('dashboard.noLinksAvailable'));
             return;
         }
-        navigator.clipboard ? navigator.clipboard.writeText(text).then(() => this.$message.success(this.$t('dashboard.copyFileLinkSuccess'))) :
-        this.copyToClipboardFallback(text);
+        copyText(text).then(ok => {
+            ok ? this.$message.success(this.$t('dashboard.copyFileLinkSuccess'))
+               : this.$message.error(this.$t('dashboard.copyFileLinkFailed'));
+        });
     },
     async loadMoreData() {
         // 同一时间只允许一个追加请求，避免并发追加造成重复或跳过条目
@@ -2179,13 +2156,11 @@ methods: {
             }
             
             // 复制到剪贴板
-            const text = links.join('\n');
-            if (navigator.clipboard) {
-                await navigator.clipboard.writeText(text);
+            const ok = await copyText(links.join('\n'));
+            if (ok) {
                 this.$message.success(this.$t('dashboard.copiedFileLinks', { count: links.length }));
             } else {
-                this.copyToClipboardFallback(text);
-                this.$message.success(this.$t('dashboard.copiedFileLinks', { count: links.length }));
+                this.$message.error(this.$t('dashboard.copyFolderLinksFailed'));
             }
         } catch (error) {
             loading.close();

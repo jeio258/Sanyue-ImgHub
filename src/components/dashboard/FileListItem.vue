@@ -112,6 +112,7 @@
 </template>
 
 <script>
+import { formatBytes } from '@/utils/format'
 import { useExpiryClock } from '@/utils/dashboard/useExpiryClock';
 import { isImageFile, isVideoFile } from '@/utils/mimeTypes';
 import { formatExpiresAt, getExpiresAt, getExpiryState } from '@/utils/fileExpiry';
@@ -183,20 +184,11 @@ export default {
             return '-';
         },
         fileSizeDisplay() {
-            const sizeBytes = this.item.metadata?.FileSizeBytes;
-            const sizeMB = this.item.metadata?.FileSize;
+            const { FileSizeBytes: sizeBytes, FileSize: sizeMB } = this.item.metadata || {};
             if (sizeBytes) {
-                if (sizeBytes < 1024) {
-                    return `${sizeBytes} B`;
-                } else if (sizeBytes < 1024 * 1024) {
-                    return `${(sizeBytes / 1024).toFixed(1)} KB`;
-                } else {
-                    return `${(sizeBytes / 1024 / 1024).toFixed(2)} MB`;
-                }
-            } else if (sizeMB) {
-                return `${sizeMB} MB`;
+                return formatBytes(sizeBytes, { unitDigits: { KB: 1, MB: 2 }, fallback: '-' });
             }
-            return '-';
+            return sizeMB ? `${sizeMB} MB` : '-';
         }
     },
     watch: {

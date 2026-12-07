@@ -208,6 +208,7 @@
 </template>
 
 <script>
+import { copyText } from '@/utils/clipboard'
 import axios from '@/utils/axios'
 import { mapGetters } from 'vuex'
 import { buildFileUrls, updateFileListUrls, getUrlByFormat } from '@/utils/upload/urlBuilder'
@@ -1063,8 +1064,12 @@ methods: {
             this.$message({ type: 'warning', message: this.$t('uploadForm.fileNotUploaded') })
             return
         }
-        navigator.clipboard.writeText(getUrlByFormat(file, this.selectedUrlForm))
-        this.$message({ type: 'success', message: this.$t('uploadForm.copySuccess') })
+        copyText(getUrlByFormat(file, this.selectedUrlForm)).then(ok => {
+            this.$message({
+                type: ok ? 'success' : 'error',
+                message: this.$t(ok ? 'uploadForm.copySuccess' : 'uploadForm.copyFailed')
+            })
+        })
     },
     beforeUpload(file) {
         file = ensureFileType(file)
@@ -1168,8 +1173,12 @@ methods: {
             .filter(item => item.status === 'done' || item.status === 'success')
             .map(item => getUrlByFormat(item, format))
             .join('\n')
-        navigator.clipboard.writeText(urls)
-        this.$message({ type: 'success', message: this.$t('uploadForm.copyAllSuccess') })
+        copyText(urls).then(ok => {
+            this.$message({
+                type: ok ? 'success' : 'error',
+                message: this.$t(ok ? 'uploadForm.copyAllSuccess' : 'uploadForm.copyFailed')
+            })
+        })
     },
     clearFileList() {
         if (this.fileList.length > 0) {

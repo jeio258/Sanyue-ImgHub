@@ -84,6 +84,8 @@
 </template>
 
 <script>
+import { formatBytes } from '@/utils/format'
+import { copyText } from '@/utils/clipboard'
 import { Link, Delete, CircleCheck } from '@element-plus/icons-vue'
 import { getFileMimeType, isImageFile, isVideoFile, normalizeMimeType } from '@/utils/mimeTypes'
 
@@ -132,10 +134,7 @@ export default {
         isVideo: isVideoFile,
         formatSize(bytes) {
             if (!Number.isFinite(bytes) || bytes < 0) return ''
-            if (bytes === 0) return '0 B'
-            const units = ['B', 'KB', 'MB', 'GB', 'TB']
-            const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
-            return `${Number((bytes / (1024 ** index)).toFixed(index === 0 ? 0 : 2))} ${units[index]}`
+            return formatBytes(bytes, { digits: 2 })
         },
         scrollHorizontally(event) {
             const element = event.currentTarget
@@ -147,13 +146,12 @@ export default {
             element.scrollLeft = next
         },
         selectAllText(event) {
-            navigator.clipboard.writeText(event.target.value)
-                .then(() => {
-                    this.$message({ type: 'success', message: this.$t('uploadForm.copySuccess') })
+            copyText(event.target.value).then(ok => {
+                this.$message({
+                    type: ok ? 'success' : 'error',
+                    message: this.$t(ok ? 'uploadForm.copySuccess' : 'uploadForm.copyFailed')
                 })
-                .catch(() => {
-                    this.$message({ type: 'error', message: this.$t('uploadForm.copyFailed') })
-                })
+            })
         }
     }
 }
