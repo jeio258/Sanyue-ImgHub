@@ -310,7 +310,6 @@ export default {
             announcementContent: '', // 公告内容
             displayedAnnouncementRefreshAt: null, // 当前弹窗所展示的公告版本
             showHistory: false,
-            themeMode: 'auto', // 主题模式：light, dark, auto
         }
     },
     watch: {
@@ -465,17 +464,6 @@ export default {
         this.uploadFolder = this.storeUploadFolder || this.userConfig?.defaultUploadFolder || ''
 
         // 从 Vuex store 读取主题模式状态
-        const cusDarkMode = this.$store.getters.cusDarkMode
-        const useDarkMode = this.$store.getters.useDarkMode
-        
-        if (!cusDarkMode) {
-            this.themeMode = 'auto'
-        } else if (useDarkMode) {
-            this.themeMode = 'dark'
-        } else {
-            this.themeMode = 'light'
-        }
-
         this.showAnnouncementIfNeeded()
     },
     components: {
@@ -622,17 +610,14 @@ export default {
                 // 循环切换：auto -> light -> dark -> auto
                 if (this.themeMode === 'auto') {
                     // 切换到亮色
-                    this.themeMode = 'light'
                     this.$store.commit('setCusDarkMode', true)
                     this.$store.commit('setUseDarkMode', false)
                 } else if (this.themeMode === 'light') {
                     // 切换到暗色
-                    this.themeMode = 'dark'
                     this.$store.commit('setCusDarkMode', true)
                     this.$store.commit('setUseDarkMode', true)
                 } else {
                     // 切换到自动
-                    this.themeMode = 'auto'
                     this.$store.commit('setCusDarkMode', false)
                 }
             } else if (command === 'toggleUploadMethod') {
@@ -659,6 +644,11 @@ export default {
                 const next = this.$i18n.locale === 'zh-CN' ? 'en' : 'zh-CN'
                 setLocale(next)
             }
+        },
+        // 从 store 派生，避免本地副本与真实主题不同步
+        themeMode() {
+            if (!this.$store.getters.cusDarkMode) return 'auto'
+            return this.$store.getters.useDarkMode ? 'dark' : 'light'
         },
         getThemeIcon() {
             // 显示下一个模式的图标

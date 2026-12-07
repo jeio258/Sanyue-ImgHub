@@ -88,11 +88,16 @@ export default {
     instanceSeq += 1;
     return {
       maskId: `themeMask${instanceSeq}`,
-      isDark: this.$store.getters.useDarkMode,
-      isAuto: !this.$store.getters.cusDarkMode,
     };
   },
   computed: {
+    // 直接派生自 store：避免组件各存一份副本导致图标与页面实际主题不一致
+    isDark() {
+      return this.$store.getters.useDarkMode;
+    },
+    isAuto() {
+      return !this.$store.getters.cusDarkMode;
+    },
     svgSize() {
       return this.size === 'sm' ? '1.3em' : '1.5em';
     },
@@ -104,17 +109,14 @@ export default {
   methods: {
     handleToggleClick() {
       // 三种状态循环：亮色 -> 暗色 -> 跟随系统 -> 亮色
+      // 只提交 store，图标状态由 computed 派生，不再手动改本地副本
       if (this.isAuto) {
-        this.isDark = false;
-        this.isAuto = false;
         this.$store.commit('setCusDarkMode', true);
         this.$store.commit('setUseDarkMode', false);
       } else if (!this.isDark) {
-        this.isDark = true;
         this.$store.commit('setCusDarkMode', true);
         this.$store.commit('setUseDarkMode', true);
       } else {
-        this.isAuto = true;
         this.$store.commit('setCusDarkMode', false);
       }
     },
